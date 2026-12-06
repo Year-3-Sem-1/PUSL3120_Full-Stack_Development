@@ -1,8 +1,9 @@
 import type { AuthSessionResponse, PublicUser } from "../types/auth.ts";
 import { apiRequest, refreshAccessSession, setAccessToken } from "./client.ts";
 
-export async function loginStaff(email: string, password: string): Promise<AuthSessionResponse> {
-  const session = await apiRequest<AuthSessionResponse>("/api/auth/staff/login", {
+// The administrator console must sign in through the admin-only endpoint. The
+export async function loginAdmin(email: string, password: string): Promise<AuthSessionResponse> {
+  const session = await apiRequest<AuthSessionResponse>("/api/auth/admin/login", {
     method: "POST",
     body: { email, password },
     auth: false,

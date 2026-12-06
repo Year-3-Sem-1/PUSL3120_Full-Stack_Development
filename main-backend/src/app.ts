@@ -1,8 +1,10 @@
+import { Scalar } from '@scalar/express-api-reference';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
 import { databaseIsReady } from './config/database.js';
 import type { AppConfig } from './config/env.js';
+import { openapiSpec } from './docs/openapi.js';
 import { handleError } from './middleware/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
@@ -12,12 +14,23 @@ export function createApp(config: AppConfig) {
   const app = express();
   const auth = createAuthService(config);
   app.disable('x-powered-by');
-  app.use(helmet(), express.json({ limit: '16kb' }), cookieParser());
+  app.set('trust proxy', config.trustProxy > 0 ? config.trustProxy : false);
+  app.use(helmet());
+  // Authenticated and account data must never be stored by a shared cache.
+  app.use('/api', (_request, response, next) => {
+    response.set('Cache-Control', 'no-store');
+    next();
+  });
+  app.use(express.json({ limit: '16kb' }), cookieParser());
   app.get('/health/live', (_request, response) => { response.json({ status: 'ok' }); });
   app.get('/health/ready', (_request, response) => {
     const ready = databaseIsReady();
     response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
   });
+  app.use('/docs', (_request, response, next) => {
+    response.removeHeader('Content-Security-Policy');
+    next();
+  }, Scalar({ content: openapiSpec }));
   app.use('/api/auth', authRoutes(config, auth));
   app.use('/api/admin', adminRoutes(auth));
   app.use((_request, response) => { response.status(404).json({ error: 'NOT_FOUND' }); });

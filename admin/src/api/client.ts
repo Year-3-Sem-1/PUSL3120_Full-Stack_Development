@@ -18,6 +18,9 @@ let accessToken: string | null = null;
 let refreshInFlight: Promise<AuthSessionResponse | null> | null = null;
 let sessionInvalidatedHandler: (() => void) | null = null;
 
+// refresh and logout without exposing any token to JavaScript.
+const clientHeaders = { "X-Restora-Client": "admin" } as const;
+
 export function getAccessToken(): string | null {
   return accessToken;
 }
@@ -60,6 +63,7 @@ export async function refreshAccessSession(): Promise<AuthSessionResponse | null
       const response = await fetch("/api/auth/refresh", {
         method: "POST",
         credentials: "include",
+        headers: clientHeaders,
       });
       if (!response.ok) {
         setAccessToken(null);
@@ -96,7 +100,7 @@ export interface ApiRequestOptions {
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   const { method = "GET", body, auth = true, retryOnUnauthorized = true, signal } = options;
 
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...clientHeaders };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
   }

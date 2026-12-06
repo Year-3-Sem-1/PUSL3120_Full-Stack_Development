@@ -12,6 +12,9 @@ const audience = 'Restora-api';
 const accessLifetimeSeconds = 15 * 60;
 const refreshLifetimeMs = 7 * 24 * 60 * 60_000;
 const refreshPattern = /^[A-Za-z0-9_-]{43}$/;
+// Tolerate concurrent refreshes from the same browser before treating a
+// rotated-token replay as compromise and revoking the whole session family.
+const reuseGraceMs = 30_000;
 
 const newToken = () => randomBytes(32).toString('base64url');
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -65,9 +68,10 @@ export function publicCustomerUser(
 }
 
 export async function createCustomerAccount(input: { name: string; email: string; phone?: string | null; password: string }) {
-  const passwordHash = await hashPassword(input.password);
   const existingStaff = await User.exists({ email: input.email }).exec();
   if (existingStaff) throw new HttpError(409, 'EMAIL_IN_USE');
+ 
+  const passwordHash = await hashPassword(input.password);
   try {
     const customer = await Customer.create({
       name: input.name,
@@ -86,9 +90,9 @@ export async function createStaffAccount(
   input: { name: string; email: string; phone?: string | null; password: string },
   role: StaffRole,
 ) {
-  const passwordHash = await hashPassword(input.password);
   const existingCustomer = await Customer.exists({ email: input.email }).exec();
   if (existingCustomer) throw new HttpError(409, 'EMAIL_IN_USE');
+  const passwordHash = await hashPassword(input.password);
   try {
     const user = await User.create({
       name: input.name,
@@ -104,9 +108,10 @@ export async function createStaffAccount(
   }
 }
 
-async function findActiveAccountForLogin(email: string, scope?: AccountType) {
+async function findActiveAccountForLogin(email: string, scope?: AccountType, roles?: readonly StaffRole[]) {
   if (scope === 'staff') {
-    const user = await User.findOne({ email, disabledAt: null }).select('+passwordHash').exec();
+    const user = await User.findOne({ email, disabledAt: null, ...(roles ? { role: { $in: roles } } : {}) })
+      .select('+passwordHash').exec();
     return user ? { accountType: 'staff' as const, passwordHash: user.passwordHash, publicUser: publicStaffUser(user), id: user._id } : null;
   }
   if (scope === 'customer') {
@@ -170,11 +175,12 @@ export function createAuthService(config: Pick<AppConfig, 'jwtSecret'>) {
   }
 
   return {
-    async login(email: string, password: string, metadata: SessionMetadata, scope?: AccountType) {
-      const account = await findActiveAccountForLogin(email, scope);
+    async login(email: string, password: string, metadata: SessionMetadata, scope?: AccountType, roles?: readonly StaffRole[]) {
+      const account = await findActiveAccountForLogin(email, scope, roles);
       const valid = await verifyPassword(password, account?.passwordHash);
       if (!account || !valid) throw new HttpError(401, 'INVALID_CREDENTIALS');
 
+      const now = new Date();
       const refreshToken = newToken();
       const sessionId = new Types.ObjectId();
       const session = await RefreshToken.create({
@@ -183,7 +189,7 @@ export function createAuthService(config: Pick<AppConfig, 'jwtSecret'>) {
         accountType: account.accountType,
         accountId: account.id,
         tokenHash: hashToken(refreshToken),
-        expiresAt: new Date(Date.now() + refreshLifetimeMs),
+        expiresAt: new Date(now.getTime() + refreshLifetimeMs),
         ...metadata,
       });
 
@@ -208,7 +214,27 @@ export function createAuthService(config: Pick<AppConfig, 'jwtSecret'>) {
           { $set: { revokedAt: now, replacedByTokenHash: replacementHash }, $inc: { __v: 1 } },
           { returnDocument: 'before', session: transaction, runValidators: true },
         ).exec();
-        if (!previous) throw authError();
+
+        if (!previous) {
+          // A rotated token has been presented again. Outside a short grace
+          // window this indicates a replayed token, so revoke the session
+          // family. Inside the window it is probably a concurrent refresh
+          // from another tab whose request lost the rotation race.
+          const reused = await RefreshToken.findOne({ tokenHash }).session(transaction).exec();
+          if (reused?.revokedAt && now.getTime() - reused.revokedAt.getTime() > reuseGraceMs) {
+            await RefreshToken.updateMany(
+              {
+                accountType: reused.accountType,
+                accountId: reused.accountId,
+                sessionId: reused.sessionId ?? reused._id,
+                revokedAt: null,
+              },
+              { $set: { revokedAt: now }, $inc: { __v: 1 } },
+              { session: transaction },
+            ).exec();
+          }
+          return { rejected: true as const };
+        }
 
         const user = await findActiveAccountById(previous.accountType, previous.accountId, transaction);
         if (!user) throw authError();
@@ -223,9 +249,16 @@ export function createAuthService(config: Pick<AppConfig, 'jwtSecret'>) {
           ...metadata,
         }).save({ session: transaction });
 
-        return { user, accountType: previous.accountType, sessionId, expiresAt: previous.expiresAt };
+        return {
+          rejected: false as const,
+          user,
+          accountType: previous.accountType,
+          sessionId,
+          expiresAt: previous.expiresAt,
+        };
       });
 
+      if (rotated.rejected) throw authError();
       return {
         user: rotated.user,
         accessToken: signAccess(rotated.user.id, rotated.accountType, rotated.sessionId.toHexString()),

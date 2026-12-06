@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { fetchCurrentUser, loginStaff, logoutStaff, refreshSession } from "../api/auth.ts";
+import { fetchCurrentUser, loginAdmin, logoutStaff, refreshSession } from "../api/auth.ts";
 import { ApiError, getAccessToken, registerSessionInvalidatedHandler, setAccessToken } from "../api/client.ts";
 import type { PublicUser } from "../types/auth.ts";
 import { AuthContext, type AuthStatus } from "./auth-context.ts";
@@ -46,7 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string): Promise<PublicUser> => {
-      const session = await loginStaff(email, password);
+      const session = await loginAdmin(email, password);
       if (session.user.role !== "admin") {
         try {
           await logoutStaff();
