@@ -4,7 +4,6 @@ import express from 'express';
 import helmet from 'helmet';
 import { databaseIsReady } from './config/database.js';
 import type { AppConfig } from './config/env.js';
-import { openapiSpec } from './docs/openapi.js';
 import { handleError } from './middleware/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
@@ -27,10 +26,6 @@ export function createApp(config: AppConfig) {
     const ready = databaseIsReady();
     response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
   });
-  app.use('/docs', (_request, response, next) => {
-    response.removeHeader('Content-Security-Policy');
-    next();
-  }, Scalar({ content: openapiSpec }));
   app.use('/api/auth', authRoutes(config, auth));
   app.use('/api/admin', adminRoutes(auth));
   app.use((_request, response) => { response.status(404).json({ error: 'NOT_FOUND' }); });
