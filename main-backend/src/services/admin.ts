@@ -1,4 +1,4 @@
-import mongoose, { type ClientSession, type Model } from 'mongoose';
+import mongoose, { Types, type ClientSession, type Model } from 'mongoose';
 import { Customer, User, type CustomerData, type StaffRole, type UserData } from '../model/accounts.js';
 import { RefreshToken, type AccountType } from '../model/refresh-token.js';
 import { HttpError, isDuplicateKey } from '../utils/http-error.js';
@@ -41,6 +41,11 @@ export function adminCustomer(customer: CustomerRecord) {
 
 function assertObjectId(id: string) {
   if (!mongoose.isObjectIdOrHexString(id)) throw new HttpError(400, 'INVALID_ID');
+}
+
+// bypass the self-protection checks by uppercasing their own account ID.
+function sameAccountId(left: string, right: string) {
+  return new Types.ObjectId(left).equals(right);
 }
 
 function escapeRegex(value: string) {
@@ -145,7 +150,7 @@ export interface UpdateStaffInput {
 
 export async function updateStaff(userId: string, actorId: string, input: UpdateStaffInput) {
   assertObjectId(userId);
-  if (userId === actorId && input.role !== undefined && input.role !== 'admin') {
+  if (sameAccountId(userId, actorId) && input.role !== undefined && input.role !== 'admin') {
     throw new HttpError(400, 'CANNOT_DEMOTE_SELF');
   }
 
@@ -184,7 +189,7 @@ export async function updateStaff(userId: string, actorId: string, input: Update
 
 export async function setStaffDisabled(userId: string, actorId: string, disabled: boolean) {
   assertObjectId(userId);
-  if (userId === actorId && disabled) {
+  if (sameAccountId(userId, actorId) && disabled) {
     throw new HttpError(400, 'CANNOT_DISABLE_SELF');
   }
 

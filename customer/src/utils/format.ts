@@ -1,0 +1,38 @@
+export function firstNameOf(name: string | null | undefined): string {
+  if (!name) return "there";
+  return name.trim().split(/\s+/)[0] ?? "there";
+}
+
+export function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "R";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function formatLongDate(value: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(value);
+}
+
+const errorMessages: Record<string, string> = {
+  INVALID_CREDENTIALS: "The email or password does not match an active account.",
+  AUTHENTICATION_REQUIRED: "Your session has expired. Please sign in again.",
+  FORBIDDEN: "This site is for customer accounts only.",
+  ORIGIN_NOT_ALLOWED: "The request origin was rejected by the server. Please reload the Restora site and try again.",
+  EMAIL_IN_USE: "An account with this email address already exists. Try logging in instead.",
+  INVALID_INPUT: "Please check the highlighted fields and try again.",
+  INVALID_JSON: "The request could not be read. Please try again.",
+  BODY_TOO_LARGE: "The request was too large. Please shorten your details and try again.",
+  TOO_MANY_REQUESTS: "Too many attempts. Please wait a few minutes and try again.",
+  INTERNAL_ERROR: "The server ran into an unexpected problem. Please try again.",
+  NETWORK_ERROR: "We could not reach the Restora server. Check your connection and try again.",
+};
+
+export function describeApiError(code: string, fallback = "Something went wrong. Please try again."): string {
+  return Object.hasOwn(errorMessages, code) ? errorMessages[code] : fallback;
+}

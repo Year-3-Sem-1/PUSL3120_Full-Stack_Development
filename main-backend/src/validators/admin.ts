@@ -5,7 +5,7 @@ import { emailSchema, nameSchema, phoneSchema, strongPasswordSchema } from './au
 const paginationQuery = {
   status: z.enum(['active', 'disabled', 'all']).default('all'),
   search: z.string().trim().max(100).optional(),
-  page: z.coerce.number().int().min(1).default(1),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 };
 
@@ -32,7 +32,7 @@ export const updateCustomerSchema = z.strictObject({
   name: nameSchema.optional(),
   email: emailSchema.optional(),
   phone: phoneSchema,
-  noShowCount: z.number().int().min(0).optional(),
+  noShowCount: z.number().int().min(0).max(999).optional(),
   password: strongPasswordSchema.optional(),
 }).refine(
   (data) => data.name !== undefined || data.email !== undefined || data.phone !== undefined

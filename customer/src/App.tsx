@@ -1,0 +1,48 @@
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Toaster } from "sonner";
+import { AuthProvider } from "./context/AuthContext.tsx";
+import { HomePage } from "./pages/HomePage.tsx";
+import { LoginPage } from "./pages/LoginPage.tsx";
+import { SignupPage } from "./pages/SignupPage.tsx";
+
+export function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+      <Toaster
+        position="top-right"
+        theme="light"
+        closeButton={false}
+        offset={20}
+        icons={{
+          success: null,
+          info: null,
+          warning: null,
+          error: null,
+          loading: null,
+        }}
+        toastOptions={{
+          duration: 4200,
+          classNames: {
+            toast: "toast-surface px-4 py-3",
+            title: "toast-title",
+            description: "toast-description",
+            success: "toast-success",
+            error: "toast-error",
+            info: "toast-info",
+            warning: "toast-warning",
+          },
+        }}
+      />
+    </AuthProvider>
+  );
+}
+
+export default App;
