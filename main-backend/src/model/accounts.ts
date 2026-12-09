@@ -1,5 +1,5 @@
 import { model, Schema, type InferSchemaType } from 'mongoose';
-import { currency, integer, options, text, weeklyWindow } from './fields.js';
+import { integer, options, text, weeklyWindow } from './fields.js';
 
 export const staffRoles = ['kitchen', 'admin'] as const;
 export type StaffRole = (typeof staffRoles)[number];
@@ -51,15 +51,21 @@ const settingsSchema = new Schema({
       message: 'Use a valid time zone',
     },
   },
-  currency,
+  currency: { type: String, enum: ['LKR'], default: 'LKR', required: true },
   bookingHours: [weeklyWindow],
-  cleaningBufferMinutes: { ...integer(0, 120), default: 10 },
+  defaultVisitMinutes: { ...integer(15, 480), default: 90 },
   minReservationMinutes: { ...integer(15, 480), default: 30 },
-  maxReservationMinutes: { ...integer(15, 480), default: 120 },
+  maxReservationMinutes: { ...integer(15, 480), default: 180 },
+  noShowWarningMinutes: { ...integer(1, 120), default: 10 },
+  noShowCancelMinutes: { ...integer(2, 180), default: 20 },
+  freeSplitTurnSeconds: { ...integer(10, 300), default: 30 },
 }, options);
 settingsSchema.pre('validate', function () {
   if (this.maxReservationMinutes < this.minReservationMinutes) {
     this.invalidate('maxReservationMinutes', 'Maximum must be at least the minimum');
+  }
+  if (this.noShowCancelMinutes <= this.noShowWarningMinutes) {
+    this.invalidate('noShowCancelMinutes', 'Cancel threshold must be greater than warning threshold');
   }
 });
 

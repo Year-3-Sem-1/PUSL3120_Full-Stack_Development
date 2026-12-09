@@ -1,51 +1,60 @@
-import { model, Schema, type HydratedDocument, type InferSchemaType } from 'mongoose';
-import { digest, integer, options, ref, text } from './fields.js';
+import { model, Schema, type InferSchemaType } from 'mongoose';
+import { integer, options, ref, text } from './fields.js';
 
-const tableSchema = new Schema({
-  label: { ...text(40), uppercase: true },
-  capacity: integer(1, 50),
-  activeVisitId: ref('TableVisit', false),
-  enabled: { type: Boolean, default: true, required: true },
-  scheduleRevision: { ...integer(0), default: 0, select: false },
+export const tableTypes = ['walk-in', 'reservable'] as const;
+export type TableType = (typeof tableTypes)[number];
+
+export const visitTypes = ['walk-in', 'reservation'] as const;
+export type VisitType = (typeof visitTypes)[number];
+
+export const visitStatuses = ['reserved', 'seated', 'closed', 'cancelled', 'no-show'] as const;
+export type VisitStatus = (typeof visitStatuses)[number];
+
+const diningTableSchema = new Schema({
+  label: text(30),
+  hall: text(80),
+  tableType: { type: String, enum: tableTypes, required: true },
+  capacity: integer(1, 30),
+  qrCodeSlug: { type: String, trim: true, lowercase: true, maxlength: 64, required: true },
+  activeVisitId: { ...ref('TableVisit', false), default: null },
+  isActive: { type: Boolean, default: true },
 }, options);
-tableSchema.index({ label: 1 }, { unique: true });
 
-const visitSchema = new Schema({
+diningTableSchema.index({ label: 1 }, { unique: true });
+diningTableSchema.index({ qrCodeSlug: 1 }, { unique: true });
+diningTableSchema.index({ tableType: 1, isActive: 1 });
+
+const tableVisitSchema = new Schema({
   tableId: ref('DiningTable'),
-  source: { type: String, enum: ['reservation', 'walk-in'], required: true },
-  customerId: { ...ref('Customer', false), required(this: { source: string }) { return this.source === 'reservation'; } },
-  partySize: integer(1, 50),
-  status: { type: String, enum: ['reserved', 'seated', 'cleaning', 'closed', 'cancelled', 'no-show'], required: true },
+  hostCustomerId: ref('Customer'),
+  visitType: { type: String, enum: visitTypes, required: true },
+  partySize: integer(1, 30),
+  joinPin: { type: String, match: /^\d{4}$/, required: true },
+  status: { type: String, enum: visitStatuses, default: 'reserved', required: true },
   startsAt: { type: Date, required: true },
-  plannedEndAt: { type: Date, required: true },
-  blockedUntil: { type: Date, required: true },
-  cleaningBufferMinutes: integer(0, 120),
-  seatedAt: Date,
-  departedAt: Date,
-  cleanedAt: Date,
-  seatedBy: ref('User', false),
-  qrTokenHash: digest,
-  qrExpiresAt: Date,
+  endsAt: { type: Date, required: true },
+  checkedInAt: { type: Date, default: null },
+  closedAt: { type: Date, default: null },
+  warningEmailSentAt: { type: Date, default: null },
+  cancelledReason: { type: String, trim: true, maxlength: 200, default: null },
 }, options);
-visitSchema.set('toJSON', {
-  transform(_document, result: Record<string, unknown>) { delete result.qrTokenHash; return result; },
-});
-visitSchema.pre('validate', function () {
-  if (this.plannedEndAt <= this.startsAt) this.invalidate('plannedEndAt', 'End must follow start');
-  if (this.plannedEndAt && this.blockedUntil?.getTime() !== this.plannedEndAt.getTime() + this.cleaningBufferMinutes * 60_000) {
-    this.invalidate('blockedUntil', 'Blocked time must include the cleaning buffer');
+
+tableVisitSchema.pre('validate', function () {
+  if (this.endsAt <= this.startsAt) {
+    this.invalidate('endsAt', 'End time must be after start time');
   }
 });
-visitSchema.index({ tableId: 1, status: 1, startsAt: 1, blockedUntil: 1 });
-visitSchema.index({ customerId: 1, startsAt: -1 });
-visitSchema.index({ tableId: 1 }, {
-  name: 'one_physical_visit_per_table',
-  unique: true,
-  partialFilterExpression: { status: { $in: ['seated', 'cleaning'] } },
-});
-visitSchema.index({ qrTokenHash: 1 }, { unique: true, sparse: true });
 
-export const DiningTable = model('DiningTable', tableSchema);
-export const TableVisit = model('TableVisit', visitSchema);
-export type DiningTableDocument = HydratedDocument<InferSchemaType<typeof tableSchema>>;
-export type TableVisitDocument = HydratedDocument<InferSchemaType<typeof visitSchema>>;
+tableVisitSchema.index({ tableId: 1, startsAt: 1, endsAt: 1, status: 1 });
+tableVisitSchema.index({ status: 1, startsAt: 1 });
+tableVisitSchema.index({ hostCustomerId: 1, status: 1 });
+tableVisitSchema.index(
+  { tableId: 1 },
+  { unique: true, partialFilterExpression: { status: 'seated' } },
+);
+
+export type DiningTableData = InferSchemaType<typeof diningTableSchema>;
+export const DiningTable = model('DiningTable', diningTableSchema);
+
+export type TableVisitData = InferSchemaType<typeof tableVisitSchema>;
+export const TableVisit = model('TableVisit', tableVisitSchema);

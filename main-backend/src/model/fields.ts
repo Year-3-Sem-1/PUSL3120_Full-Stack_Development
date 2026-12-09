@@ -20,10 +20,6 @@ export const text = (max: number) => ({ type: String, required: true, trim: true
 export const digest = { type: String, match: /^[a-f0-9]{64}$/, select: false } as const;
 export const options = { timestamps: true, optimisticConcurrency: true } as const;
 export const embedded = { _id: false } as const;
-export const orderTypes = ['dine-in', 'takeaway'] as const;
-export const orderStatuses = ['received', 'preparing', 'ready', 'completed'] as const;
-export type OrderStatus = (typeof orderStatuses)[number];
-export const currency = { type: String, required: true, uppercase: true, match: /^[A-Z]{3}$/ } as const;
 
 export const weeklyWindow = new Schema({
   weekday: integer(0, 6),
