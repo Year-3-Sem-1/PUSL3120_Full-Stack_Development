@@ -1,33 +1,30 @@
-import { model, Schema } from 'mongoose';
-import { embedded, integer, options, ref, text, weeklyWindow } from './fields.js';
+import { model, Schema, type InferSchemaType } from 'mongoose';
+import { options, ref, text } from './fields.js';
 
-const categorySchema = new Schema({
+const menuCategorySchema = new Schema({
   name: text(80),
-  slug: { ...text(80), lowercase: true, match: /^[a-z0-9]+(?:-[a-z0-9]+)*$/ },
-  displayOrder: { ...integer(0), default: 0 },
-  archivedAt: Date,
+  slug: { ...text(80), lowercase: true },
+  displayOrder: { type: Number, default: 0 },
+  isActive: { type: Boolean, default: true },
 }, options);
-categorySchema.index({ slug: 1 }, { unique: true });
 
-const dishImage = new Schema({
-  container: { ...text(63), match: /^[a-z0-9]+(?:-[a-z0-9]+)*$/ },
-  blobName: text(1024),
-  altText: text(160),
-}, embedded);
+menuCategorySchema.index({ slug: 1 }, { unique: true });
+menuCategorySchema.index({ displayOrder: 1 });
 
-const itemSchema = new Schema({
+const menuItemSchema = new Schema({
   categoryId: ref('MenuCategory'),
   name: text(120),
-  description: { type: String, trim: true, maxlength: 1000 },
-  priceMinor: integer(1, 100_000_000),
-  dietaryTags: [{ ...text(40), lowercase: true }],
-  images: { type: [dishImage], validate: (images: unknown[]) => images.length <= 5 },
-  serviceWindows: [weeklyWindow],
-  soldOut: { type: Boolean, default: false, required: true },
-  archivedAt: Date,
-  confirmationRevision: { ...integer(0), default: 0, select: false },
+  description: { type: String, trim: true, maxlength: 500, default: '' },
+  priceLkr: { type: Number, min: 0, required: true },
+  imageUrl: { type: String, trim: true, maxlength: 512, default: null },
+  dietaryTags: { type: [String], default: [] },
+  isAvailable: { type: Boolean, default: true },
 }, options);
-itemSchema.index({ categoryId: 1, archivedAt: 1, name: 1 });
 
-export const MenuCategory = model('MenuCategory', categorySchema);
-export const MenuItem = model('MenuItem', itemSchema);
+menuItemSchema.index({ categoryId: 1, isAvailable: 1 });
+
+export type MenuCategoryData = InferSchemaType<typeof menuCategorySchema>;
+export const MenuCategory = model('MenuCategory', menuCategorySchema);
+
+export type MenuItemData = InferSchemaType<typeof menuItemSchema>;
+export const MenuItem = model('MenuItem', menuItemSchema);
