@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+﻿import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AppShell } from "./components/AppShell.tsx";
@@ -7,6 +7,7 @@ import { CustomersPage } from "./pages/CustomersPage.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
 import { SessionPage } from "./pages/SessionPage.tsx";
+import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { StaffPage } from "./pages/StaffPage.tsx";
 import { ProtectedRoute } from "./routes/ProtectedRoute.tsx";
 
@@ -33,6 +34,7 @@ export function App() {
                 <Route path="/staff" element={<StaffPage />} />
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/session" element={<SessionPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
               </Route>
             </Route>
             <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -16,6 +16,7 @@ import {
   updateStaff,
 } from '../services/admin.js';
 import { createStaffAccount, type AuthService } from '../services/auth.js';
+import { getRestaurantSettings, updateRestaurantSettings } from '../services/settings.js';
 import {
   listCustomersQuerySchema,
   listStaffQuerySchema,
@@ -23,10 +24,23 @@ import {
   updateStaffSchema,
 } from '../validators/admin.js';
 import { staffRegistration } from '../validators/auth.js';
+import { updateSettingsSchema } from '../validators/settings.js';
 
 export function adminRoutes(auth: AuthService) {
   const router = Router();
   router.use(requireAuth(auth), requireRoles('admin'));
+
+  // Restaurant settings (`_id: 'restaurant'`)
+  router.get('/settings', async (_request, response) => {
+    const settings = await getRestaurantSettings();
+    response.json({ settings });
+  });
+
+  router.patch('/settings', async (request, response) => {
+    const input = updateSettingsSchema.parse(request.body);
+    const settings = await updateRestaurantSettings(input);
+    response.json({ settings });
+  });
 
   // Staff (kitchen | admin) in `users` collection
   router.post('/staff', async (request, response) => {
