@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import logoUrl from "../assets/logo.webp";
@@ -11,6 +11,7 @@ const navItems = [
   { to: "/staff", code: "02", label: "Staff & admins", caption: "Access and roles" },
   { to: "/customers", code: "03", label: "Customers", caption: "Profiles and status" },
   { to: "/session", code: "04", label: "Session & JWT", caption: "Token security" },
+  { to: "/settings", code: "05", label: "Settings", caption: "Timers and hours" },
 ];
 
 const routeTitles: Record<string, { title: string; subtitle: string; section: string }> = {
@@ -33,6 +34,11 @@ const routeTitles: Record<string, { title: string; subtitle: string; section: st
     title: "Session & JWT security",
     subtitle: "Inspect token claims, rotate refresh sessions, and audit active devices.",
     section: "Security",
+  },
+  "/settings": {
+    title: "Restaurant settings",
+    subtitle: "Configure regional defaults, automation timers, and weekly operating hours.",
+    section: "Settings",
   },
 };
 
@@ -139,7 +145,6 @@ export function AppShell() {
         </nav>
 
         <div className="mt-auto space-y-3 pt-6">
-        
           <div className="border-lavender rounded-2xl border bg-surface p-3.5">
             <div className="flex items-center gap-3">
               <span className="monogram monogram-dark h-10 w-10 text-xs">{initialsFor(user?.name ?? "Admin")}</span>
@@ -209,7 +214,6 @@ export function AppShell() {
 
         <footer className="border-lavender border-t px-4 py-5 sm:px-6 lg:px-10">
           <div className="flex flex-wrap items-center justify-between gap-2">
-           
             <p className="text-secondary text-[0.68rem] font-semibold uppercase tracking-[0.16em]">
               Restora Admin
             </p>
