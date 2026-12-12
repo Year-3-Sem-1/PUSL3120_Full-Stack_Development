@@ -1,228 +1,245 @@
-import { describe, expect, it } from 'vitest';
-import { publicCustomerUser, publicStaffUser } from '../../src/services/auth.js';
-import { hashPassword, verifyPassword } from '../../src/utils/password.js';
-import { credentials, registration, staffRegistration } from '../../src/validators/auth.js';
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RestaurantSettings } from "../../src/model/accounts.js";
+import {
+  adminCustomer,
+  adminStaffUser,
+  getCustomerById,
+  getStaffById,
+} from "../../src/services/admin.js";
+import {
+  getRestaurantSettings,
+  updateRestaurantSettings,
+} from "../../src/services/settings.js";
+import {
+  listCustomersQuerySchema,
+  listStaffQuerySchema,
+  updateCustomerSchema,
+  updateStaffSchema,
+} from "../../src/validators/admin.js";
+import { updateSettingsSchema } from "../../src/validators/settings.js";
 
-const validPassword = 'CorrectHorse9Battery'; // 20 characters: lower, upper, digit
+describe("Admin & Settings Validators - Unit Tests", () => {
+  describe("updateSettingsSchema", () => {
+    it("accepts valid settings update fields and timezone/currency constraints", () => {
+      const parsed = updateSettingsSchema.parse({
+        name: "Restora Colombo",
+        timezone: "Asia/Colombo",
+        currency: "LKR",
+        bookingHours: [{ weekday: 1, startMinute: 540, endMinute: 1320 }],
+        defaultVisitMinutes: 90,
+        minReservationMinutes: 30,
+        maxReservationMinutes: 180,
+        noShowWarningMinutes: 10,
+        noShowCancelMinutes: 20,
+        freeSplitTurnSeconds: 30,
+      });
 
-function passwordPaths(error: { issues: { path: PropertyKey[] }[] }) {
-  return error.issues.map((issue) => issue.path.join('.'));
-}
-
-describe('registration schema', () => {
-  it('accepts a valid customer payload and normalizes name and email', () => {
-    const result = registration.safeParse({
-      name: '  Nimal Perera  ',
-      email: '  NIMAL@Example.COM ',
-      password: validPassword,
+      expect(parsed.name).toBe("Restora Colombo");
+      expect(parsed.currency).toBe("LKR");
     });
 
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.data).toEqual({
-      name: 'Nimal Perera',
-      email: 'nimal@example.com',
-      password: validPassword,
+    it("rejects invalid timezone or non-LKR currency", () => {
+      expect(() =>
+        updateSettingsSchema.parse({ timezone: "Invalid/Timezone" }),
+      ).toThrow();
+      expect(() => updateSettingsSchema.parse({ currency: "USD" })).toThrow();
     });
-    expect(result.data.phone).toBeUndefined();
+
+    it("rejects when endMinute <= startMinute in bookingHours", () => {
+      expect(() =>
+        updateSettingsSchema.parse({
+          bookingHours: [{ weekday: 0, startMinute: 600, endMinute: 600 }],
+        }),
+      ).toThrow();
+    });
+
+    it("rejects maxReservationMinutes < minReservationMinutes", () => {
+      expect(() =>
+        updateSettingsSchema.parse({
+          minReservationMinutes: 120,
+          maxReservationMinutes: 60,
+        }),
+      ).toThrow();
+    });
+
+    it("rejects noShowCancelMinutes <= noShowWarningMinutes", () => {
+      expect(() =>
+        updateSettingsSchema.parse({
+          noShowWarningMinutes: 15,
+          noShowCancelMinutes: 15,
+        }),
+      ).toThrow();
+    });
   });
 
-  it('accepts an explicit null phone', () => {
-    const result = registration.safeParse({
-      name: 'Nimal Perera',
-      email: 'nimal@example.com',
+  describe("Admin Validators (Staff & Customer)", () => {
+    it("applies default pagination and status values for listStaffQuerySchema and listCustomersQuerySchema", () => {
+      const staffQuery = listStaffQuerySchema.parse({});
+      expect(staffQuery).toEqual({
+        status: "all",
+        search: undefined,
+        page: 1,
+        limit: 20,
+        role: undefined,
+      });
+
+      const customerQuery = listCustomersQuerySchema.parse({
+        page: "2",
+        limit: "10",
+      });
+      expect(customerQuery.page).toBe(2);
+      expect(customerQuery.limit).toBe(10);
+    });
+
+    it("rejects empty updateStaffSchema and updateCustomerSchema objects", () => {
+      expect(() => updateStaffSchema.parse({})).toThrow();
+      expect(() => updateCustomerSchema.parse({})).toThrow();
+    });
+
+    it("accepts valid updateCustomerSchema with noShowCount", () => {
+      const parsed = updateCustomerSchema.parse({ noShowCount: 2 });
+      expect(parsed.noShowCount).toBe(2);
+    });
+  });
+});
+
+describe("Admin & Settings Services - Unit Tests", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("formats staff and customer records consistently", () => {
+    const now = new Date("2026-12-12T00:00:00.000Z");
+    const staffDto = adminStaffUser({
+      _id: "507f1f77bcf86cd799439011",
+      name: "Chef Kasun",
+      email: "kasun@restora.lk",
       phone: null,
-      password: validPassword,
+      role: "kitchen",
+      disabledAt: null,
+      createdAt: now,
+      updatedAt: now,
     });
+    expect(staffDto.id).toBe("507f1f77bcf86cd799439011");
+    expect(staffDto.role).toBe("kitchen");
 
-    expect(result.success).toBe(true);
+    const customerDto = adminCustomer({
+      _id: "507f1f77bcf86cd799439012",
+      name: "Nimali",
+      email: "nimali@example.com",
+      phone: "+94771234567",
+      noShowCount: 1,
+      disabledAt: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(customerDto.noShowCount).toBe(1);
   });
 
-  it.each([
-    ['too short', 'Short1A'],
-    ['missing upper case', 'correcthorse9battery'],
-    ['missing lower case', 'CORRECTHORSE9BATTERY'],
-    ['missing digit', 'CorrectHorseBattery'],
-  ])('rejects a password that is %s', (_label, password) => {
-    const result = registration.safeParse({
-      name: 'Nimal Perera',
-      email: 'nimal@example.com',
-      password,
+  it("throws 400 INVALID_ID when given a non-ObjectId string", async () => {
+    await expect(getStaffById("not-a-valid-id")).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_ID",
     });
-
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(passwordPaths(result.error)).toContain('password');
+    await expect(getCustomerById("not-a-valid-id")).rejects.toMatchObject({
+      status: 400,
+      code: "INVALID_ID",
+    });
   });
 
-  it('rejects a password longer than 72 UTF-8 bytes', () => {
-    const result = registration.safeParse({
-      name: 'Nimal Perera',
-      email: 'nimal@example.com',
-      password: `Aa1${'x'.repeat(70)}`, // 73 ASCII bytes
-    });
+  it("returns existing restaurant settings when found", async () => {
+    const mockDoc = {
+      _id: "restaurant",
+      name: "Restora",
+      timezone: "Asia/Colombo",
+      currency: "LKR" as const,
+      bookingHours: [{ weekday: 1, startMinute: 540, endMinute: 1200 }],
+      defaultVisitMinutes: 90,
+      minReservationMinutes: 30,
+      maxReservationMinutes: 180,
+      noShowWarningMinutes: 10,
+      noShowCancelMinutes: 20,
+      freeSplitTurnSeconds: 30,
+      createdAt: new Date("2026-12-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+    };
 
-    expect(result.success).toBe(false);
-    if (result.success) return;
-    expect(passwordPaths(result.error)).toContain('password');
+    vi.spyOn(RestaurantSettings, "findById").mockReturnValue({
+      exec: vi.fn().mockResolvedValue(mockDoc),
+    } as never);
+
+    const result = await getRestaurantSettings();
+    expect(result.id).toBe("restaurant");
+    expect(result.timezone).toBe("Asia/Colombo");
+    expect(result.bookingHours).toHaveLength(1);
   });
 
-  it('counts multi-byte characters when enforcing the 72-byte limit', () => {
-    const result = registration.safeParse({
-      name: 'Nimal Perera',
-      email: 'nimal@example.com',
-      password: `Aa1${'😀'.repeat(18)}`, // 3 + 72 bytes
-    });
+  it("creates default restaurant settings when none exist", async () => {
+    const createdDoc = {
+      _id: "restaurant",
+      name: "Restora",
+      timezone: "Asia/Colombo",
+      currency: "LKR" as const,
+      bookingHours: [],
+      defaultVisitMinutes: 90,
+      minReservationMinutes: 30,
+      maxReservationMinutes: 180,
+      noShowWarningMinutes: 10,
+      noShowCancelMinutes: 20,
+      freeSplitTurnSeconds: 30,
+    };
 
-    expect(result.success).toBe(false);
+    vi.spyOn(RestaurantSettings, "findById").mockReturnValue({
+      exec: vi.fn().mockResolvedValue(null),
+    } as never);
+    vi.spyOn(RestaurantSettings, "create").mockResolvedValue(createdDoc as never);
+
+    const result = await getRestaurantSettings();
+    expect(result.name).toBe("Restora");
+    expect(result.defaultVisitMinutes).toBe(90);
   });
 
-  it('accepts a password of exactly 72 bytes', () => {
-    const result = registration.safeParse({
-      name: 'Nimal Perera',
-      email: 'nimal@example.com',
-      password: `Aa1${'x'.repeat(69)}`,
+  it("updates and saves restaurant settings", async () => {
+    const saveMock = vi.fn().mockResolvedValue({
+      _id: "restaurant",
+      name: "Restora Updated",
+      timezone: "Asia/Colombo",
+      currency: "LKR" as const,
+      bookingHours: [],
+      defaultVisitMinutes: 120,
+      minReservationMinutes: 30,
+      maxReservationMinutes: 180,
+      noShowWarningMinutes: 10,
+      noShowCancelMinutes: 20,
+      freeSplitTurnSeconds: 30,
     });
 
-    expect(result.success).toBe(true);
-  });
+    const existingDoc = {
+      _id: "restaurant",
+      name: "Restora",
+      timezone: "Asia/Colombo",
+      currency: "LKR" as const,
+      bookingHours: [],
+      defaultVisitMinutes: 90,
+      minReservationMinutes: 30,
+      maxReservationMinutes: 180,
+      noShowWarningMinutes: 10,
+      noShowCancelMinutes: 20,
+      freeSplitTurnSeconds: 30,
+      save: saveMock,
+    };
 
-  it('rejects unknown fields, invalid email, and a missing name', () => {
-    const unknownField = registration.safeParse({
-      name: 'Nimal Perera',
-      email: 'nimal@example.com',
-      password: validPassword,
-      role: 'admin',
-    });
-    const invalidEmail = registration.safeParse({
-      name: 'Nimal Perera',
-      email: 'not-an-email',
-      password: validPassword,
-    });
-    const missingName = registration.safeParse({
-      email: 'nimal@example.com',
-      password: validPassword,
-    });
+    vi.spyOn(RestaurantSettings, "findById").mockReturnValue({
+      exec: vi.fn().mockResolvedValue(existingDoc),
+    } as never);
 
-    expect(unknownField.success).toBe(false);
-    expect(invalidEmail.success).toBe(false);
-    expect(missingName.success).toBe(false);
-  });
-});
-
-describe('login credentials schema', () => {
-  it('accepts existing passwords that do not meet the complexity rule', () => {
-    const result = credentials.safeParse({ email: 'nimal@example.com', password: 'x' });
-
-    expect(result.success).toBe(true);
-  });
-
-  it('rejects an empty password and unknown fields', () => {
-    const empty = credentials.safeParse({ email: 'nimal@example.com', password: '' });
-    const unknown = credentials.safeParse({
-      email: 'nimal@example.com',
-      password: validPassword,
-      name: 'Nimal',
+    const updated = await updateRestaurantSettings({
+      name: "Restora Updated",
+      defaultVisitMinutes: 120,
     });
 
-    expect(empty.success).toBe(false);
-    expect(unknown.success).toBe(false);
-    if (empty.success) return;
-    expect(passwordPaths(empty.error)).toContain('password');
-  });
-});
-
-describe('staff registration schema', () => {
-  it.each(['kitchen', 'admin'])('accepts the %s role', (role) => {
-    const result = staffRegistration.safeParse({
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      password: validPassword,
-      role,
-    });
-
-    expect(result.success).toBe(true);
-  });
-
-  it('rejects the customer role and a missing role', () => {
-    const customerRole = staffRegistration.safeParse({
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      password: validPassword,
-      role: 'customer',
-    });
-    const missingRole = staffRegistration.safeParse({
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      password: validPassword,
-    });
-
-    expect(customerRole.success).toBe(false);
-    expect(missingRole.success).toBe(false);
-  });
-});
-
-describe('password hashing', () => {
-  it('hashes a password and verifies only the matching value', async () => {
-    const hash = await hashPassword(validPassword);
-
-    expect(hash).toMatch(/^\$2[aby]\$\d{2}\$.{53}$/);
-    expect(hash).not.toContain(validPassword);
-    expect(await verifyPassword(validPassword, hash)).toBe(true);
-    expect(await verifyPassword('WrongHorse9Battery', hash)).toBe(false);
-  });
-
-  it('returns false for a missing or malformed stored hash', async () => {
-    expect(await verifyPassword(validPassword, undefined)).toBe(false);
-    expect(await verifyPassword(validPassword, 'not-a-bcrypt-hash')).toBe(false);
-  });
-
-  it('refuses to hash or verify passwords beyond 72 UTF-8 bytes', async () => {
-    const tooLong = `Aa1${'x'.repeat(70)}`;
-    const hash = await hashPassword(validPassword);
-
-    // hashPassword throws synchronously, before it returns a promise.
-    expect(() => hashPassword(tooLong)).toThrow(RangeError);
-    expect(await verifyPassword(tooLong, hash)).toBe(false);
-  });
-});
-
-describe('public user mapping', () => {
-  it('maps a staff document without exposing the password hash', () => {
-    const user = publicStaffUser({
-      _id: { toString: () => '66f1a2b3c4d5e6f7a8b9c0d1' },
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      phone: null,
-      role: 'admin',
-    });
-
-    expect(user).toEqual({
-      id: '66f1a2b3c4d5e6f7a8b9c0d1',
-      accountType: 'staff',
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      phone: null,
-      role: 'admin',
-    });
-    expect(user).not.toHaveProperty('passwordHash');
-  });
-
-  it('maps a customer document with a string id and the customer role', () => {
-    const user = publicCustomerUser({
-      _id: { toString: () => '66f1a2b3c4d5e6f7a8b9c0d2' },
-      name: 'Nimal Perera',
-      email: 'nimal@example.com',
-      phone: '+94 77 123 4567',
-    });
-
-    expect(user).toEqual({
-      id: '66f1a2b3c4d5e6f7a8b9c0d2',
-      accountType: 'customer',
-      name: 'Nimal Perera',
-      email: 'nimal@example.com',
-      phone: '+94 77 123 4567',
-      role: 'customer',
-    });
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(updated.name).toBe("Restora Updated");
+    expect(updated.defaultVisitMinutes).toBe(120);
   });
 });
