@@ -1,0 +1,386 @@
+﻿{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Restora API",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Local development API"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "parameters": {
+      "IdPath": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "example": "66f1a2b3c4d5e6f7a8b9c0d1" }
+      },
+      "ClientHeader": {
+        "name": "X-Restora-Client",
+        "in": "header",
+        "required": false,
+        "schema": { "type": "string", "enum": ["default", "customer", "staff", "admin", "kitchen", "qr"], "default": "default" }
+      },
+      "StatusFilter": {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["active", "disabled", "all"], "default": "all" }
+      },
+      "SearchFilter": {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "maxLength": 100 }
+      },
+      "PageParam": {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "minimum": 1, "default": 1 }
+      },
+      "LimitParam": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "minimum": 1, "default": 20 }
+      },
+      "RoleFilter": {
+        "name": "role",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "enum": ["kitchen", "admin"] }
+      }
+    },
+    "schemas": {
+      "Credentials": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "example": "hello@example.com" },
+          "password": { "type": "string", "example": "CorrectHorse9Battery" }
+        }
+      },
+      "Registration": {
+        "type": "object",
+        "required": ["name", "email", "password"],
+        "properties": {
+          "name": { "type": "string", "example": "Nimal Perera" },
+          "email": { "type": "string", "example": "nimal@example.com" },
+          "phone": { "type": "string", "nullable": true, "example": "+94 77 123 4567" },
+          "password": { "type": "string", "example": "CorrectHorse9Battery" }
+        }
+      },
+      "StaffRegistration": {
+        "type": "object",
+        "required": ["name", "email", "password", "role"],
+        "properties": {
+          "name": { "type": "string", "example": "Kasun Silva" },
+          "email": { "type": "string", "example": "kasun@example.com" },
+          "phone": { "type": "string", "nullable": true, "example": "+94 71 555 0100" },
+          "password": { "type": "string", "example": "CorrectHorse9Battery" },
+          "role": { "type": "string", "enum": ["kitchen", "admin"], "example": "kitchen" }
+        }
+      },
+      "UpdateStaff": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "example": "Kasun Silva" },
+          "email": { "type": "string", "example": "kasun@example.com" },
+          "phone": { "type": "string", "nullable": true, "example": "+94 71 555 0100" },
+          "role": { "type": "string", "enum": ["kitchen", "admin"], "example": "admin" },
+          "password": { "type": "string", "example": "CorrectHorse9Battery" }
+        }
+      },
+      "UpdateCustomer": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "example": "Nimal Perera" },
+          "email": { "type": "string", "example": "nimal@example.com" },
+          "phone": { "type": "string", "nullable": true, "example": "+94 77 123 4567" },
+          "noShowCount": { "type": "integer", "example": 0 },
+          "password": { "type": "string", "example": "CorrectHorse9Battery" }
+        }
+      },
+      "WeeklyWindow": {
+        "type": "object",
+        "required": ["weekday", "startMinute", "endMinute"],
+        "properties": {
+          "weekday": { "type": "integer", "example": 1 },
+          "startMinute": { "type": "integer", "example": 600 },
+          "endMinute": { "type": "integer", "example": 1320 }
+        }
+      },
+      "UpdateSettings": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "example": "Restora" },
+          "timezone": { "type": "string", "example": "Asia/Colombo" },
+          "currency": { "type": "string", "enum": ["LKR"], "example": "LKR" },
+          "bookingHours": { "type": "array", "items": { "$ref": "#/components/schemas/WeeklyWindow" } },
+          "defaultVisitMinutes": { "type": "integer", "example": 90 },
+          "minReservationMinutes": { "type": "integer", "example": 30 },
+          "maxReservationMinutes": { "type": "integer", "example": 180 },
+          "noShowWarningMinutes": { "type": "integer", "example": 10 },
+          "noShowCancelMinutes": { "type": "integer", "example": 20 },
+          "freeSplitTurnSeconds": { "type": "integer", "example": 30 }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/health/live": {
+      "get": { "tags": ["Health"], "summary": "Liveness check", "responses": { "200": { "description": "OK" } } }
+    },
+    "/health/ready": {
+      "get": { "tags": ["Health"], "summary": "Database readiness check", "responses": { "200": { "description": "Ready" } } }
+    },
+    "/api/auth/register": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Register a customer account",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Registration" } } } },
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Generic login (staff or customer)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Credentials" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/auth/customer/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Customer-only login",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Credentials" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/auth/staff/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Staff login (kitchen or admin)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Credentials" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/auth/admin/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Admin-only login",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Credentials" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/auth/kitchen/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Kitchen-only login",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Credentials" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/auth/qr/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "QR table display login",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Credentials" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Rotate the refresh cookie and issue a new access token",
+        "parameters": [{ "$ref": "#/components/parameters/ClientHeader" }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Revoke the current refresh session and clear its cookie",
+        "parameters": [{ "$ref": "#/components/parameters/ClientHeader" }],
+        "responses": { "204": { "description": "No Content" } }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Get the currently authenticated user",
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/staff": {
+      "get": {
+        "tags": ["Admin - Staff"],
+        "summary": "List staff accounts",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/RoleFilter" },
+          { "$ref": "#/components/parameters/StatusFilter" },
+          { "$ref": "#/components/parameters/SearchFilter" },
+          { "$ref": "#/components/parameters/PageParam" },
+          { "$ref": "#/components/parameters/LimitParam" }
+        ],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "post": {
+        "tags": ["Admin - Staff"],
+        "summary": "Create a staff account",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StaffRegistration" } } } },
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/admin/staff/{id}": {
+      "get": {
+        "tags": ["Admin - Staff"],
+        "summary": "Get a staff account by ID",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "patch": {
+        "tags": ["Admin - Staff"],
+        "summary": "Edit a staff account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateStaff" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/staff/{id}/disable": {
+      "patch": {
+        "tags": ["Admin - Staff"],
+        "summary": "Disable a staff account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/staff/{id}/enable": {
+      "patch": {
+        "tags": ["Admin - Staff"],
+        "summary": "Re-enable a staff account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/staff/{id}/sessions": {
+      "get": {
+        "tags": ["Admin - Staff"],
+        "summary": "List active sessions for a staff account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/staff/{id}/revoke-sessions": {
+      "post": {
+        "tags": ["Admin - Staff"],
+        "summary": "Revoke all active sessions for a staff account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/customers": {
+      "get": {
+        "tags": ["Admin - Customers"],
+        "summary": "List customer accounts",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/StatusFilter" },
+          { "$ref": "#/components/parameters/SearchFilter" },
+          { "$ref": "#/components/parameters/PageParam" },
+          { "$ref": "#/components/parameters/LimitParam" }
+        ],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/customers/{id}": {
+      "get": {
+        "tags": ["Admin - Customers"],
+        "summary": "Get a customer account by ID",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "patch": {
+        "tags": ["Admin - Customers"],
+        "summary": "Edit a customer account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateCustomer" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/customers/{id}/disable": {
+      "patch": {
+        "tags": ["Admin - Customers"],
+        "summary": "Disable a customer account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/customers/{id}/enable": {
+      "patch": {
+        "tags": ["Admin - Customers"],
+        "summary": "Re-enable a customer account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/customers/{id}/sessions": {
+      "get": {
+        "tags": ["Admin - Customers"],
+        "summary": "List active sessions for a customer account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/customers/{id}/revoke-sessions": {
+      "post": {
+        "tags": ["Admin - Customers"],
+        "summary": "Revoke all active sessions for a customer account",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/IdPath" }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/settings": {
+      "get": {
+        "tags": ["Admin - Settings"],
+        "summary": "Get restaurant settings",
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "patch": {
+        "tags": ["Admin - Settings"],
+        "summary": "Update restaurant settings",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateSettings" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  }
+}
