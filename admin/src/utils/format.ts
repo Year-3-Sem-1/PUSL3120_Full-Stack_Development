@@ -117,8 +117,25 @@ const errorMessages: Record<string, string> = {
   INVALID_ID: "The account identifier is not valid. Refresh the page and try again.",
   TOO_MANY_REQUESTS: "Too many attempts. Please wait a few minutes before trying again.",
   NOT_FOUND: "The requested resource could not be found.",
+  CATEGORY_SLUG_IN_USE: "A menu category with this URL slug already exists.",
+  CATEGORY_NOT_FOUND: "The menu category could not be found. Refresh and try again.",
+  CATEGORY_HAS_ITEMS: "Move or delete all dishes in this category before deleting it.",
+  MENU_ITEM_NOT_FOUND: "The menu item could not be found. Refresh and try again.",
+  IMAGE_STORAGE_NOT_CONFIGURED: "Azure image storage is not configured on the server.",
+  UNSUPPORTED_IMAGE_TYPE: "Upload a JPG, PNG, WebP, GIF, or AVIF image.",
+  IMAGE_TOO_LARGE: "Image must be 5 MB or smaller.",
+  IMAGE_REQUIRED: "Select an image file to upload.",
+  INVALID_IMAGE_UPLOAD: "The uploaded image could not be processed.",
   INTERNAL_ERROR: "The server ran into an unexpected problem. Please try again.",
 };
+
+export function formatLkr(amount: number): string {
+  const formatted = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+  return `LKR ${formatted}`;
+}
 
 export function describeApiError(code: string, fallback = "An unexpected error occurred. Please try again."): string {
   return Object.hasOwn(errorMessages, code) ? errorMessages[code] : fallback;

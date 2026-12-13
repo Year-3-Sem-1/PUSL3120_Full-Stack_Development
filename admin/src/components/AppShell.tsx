@@ -8,10 +8,11 @@ import { firstNameOf, formatLongDate, initialsFor, roleLabel } from "../utils/fo
 
 const navItems = [
   { to: "/dashboard", code: "01", label: "Overview", caption: "Directory pulse" },
-  { to: "/staff", code: "02", label: "Staff & admins", caption: "Access and roles" },
-  { to: "/customers", code: "03", label: "Customers", caption: "Profiles and status" },
-  { to: "/session", code: "04", label: "Session & JWT", caption: "Token security" },
-  { to: "/settings", code: "05", label: "Settings", caption: "Timers and hours" },
+  { to: "/menu", code: "02", label: "Menu Catalog", caption: "Dishes and pricing" },
+  { to: "/staff", code: "03", label: "Staff & admins", caption: "Access and roles" },
+  { to: "/customers", code: "04", label: "Customers", caption: "Profiles and status" },
+  { to: "/session", code: "05", label: "Session & JWT", caption: "Token security" },
+  { to: "/settings", code: "06", label: "Settings", caption: "Timers and hours" },
 ];
 
 const routeTitles: Record<string, { title: string; subtitle: string; section: string }> = {
@@ -19,6 +20,11 @@ const routeTitles: Record<string, { title: string; subtitle: string; section: st
     title: "Operations overview",
     subtitle: "Monitor staff access, customer account health, and your security posture.",
     section: "Overview",
+  },
+  "/menu": {
+    title: "Menu Catalog Manager",
+    subtitle: "Controls menu categories, LKR pricing, and real-time dish availability.",
+    section: "Menu Catalog",
   },
   "/staff": {
     title: "Staff & admin accounts",
