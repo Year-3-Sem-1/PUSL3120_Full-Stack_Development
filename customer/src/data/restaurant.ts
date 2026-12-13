@@ -1,10 +1,4 @@
-/**
- * Single swap point for landing-page content.
- *
- * The backend does not yet expose public menu, offer, review or contact
- * endpoints. Replace these exports with API-backed data later; the page
- * components only depend on the types below.
- */
+
 
 export type MenuCategoryId = "starters" | "mains" | "desserts" | "drinks";
 
@@ -12,7 +6,6 @@ export interface MenuItem {
   id: string;
   title: string;
   description: string;
-  /** Price in LKR (the restaurant currency). */
   price: number;
   category: MenuCategoryId;
   dietary?: string;
@@ -66,11 +59,10 @@ export const RESTAURANT: RestaurantInfo = {
 
 export interface OpeningHour {
   day: string;
-  /** Display text, e.g. "11:00 AM – 10:00 PM" or "Closed". */
   hours: string;
 }
 
-/** Index matches Date#getDay(): 0 = Sunday. */
+
 export const OPENING_HOURS: OpeningHour[] = [
   { day: "Sunday", hours: "11:00 AM – 9:00 PM" },
   { day: "Monday", hours: "11:00 AM – 10:00 PM" },
@@ -130,7 +122,6 @@ export const MENU_CATEGORIES: MenuCategory[] = [
   { id: "drinks", label: "Drinks" },
 ];
 
-// Mock menu (kept intentionally until the real menu API is connected).
 export const MENU_ITEMS: MenuItem[] = [
   {
     id: "truffle-arancini",
@@ -204,8 +195,6 @@ export const MENU_ITEMS: MenuItem[] = [
   },
 ];
 
-/** No promotions exist in the system yet — the offers section hides itself when empty. */
 export const OFFERS: Offer[] = [];
 
-/** No customer reviews exist in the system yet — the reviews section hides itself when empty. */
 export const REVIEWS: Review[] = [];

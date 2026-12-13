@@ -45,15 +45,15 @@ function StylizedMap({ label }: { label: string }) {
         preserveAspectRatio="xMidYMid slice"
       >
         <rect width="640" height="300" fill="var(--color-lavender-light)" />
-        {/* Harbor coastline */}
+        
         <path d="M0 225 Q190 198 370 242 T640 228 L640 300 L0 300 Z" fill="var(--color-lavender)" />
-        {/* City blocks */}
+        
         <rect x="48" y="34" width="96" height="52" rx="10" fill="var(--color-lavender)" opacity="0.65" />
         <rect x="182" y="28" width="128" height="62" rx="10" fill="var(--color-lavender)" opacity="0.55" />
         <rect x="356" y="40" width="110" height="54" rx="10" fill="var(--color-lavender)" opacity="0.65" />
         <rect x="176" y="122" width="142" height="56" rx="10" fill="var(--color-lavender)" opacity="0.5" />
         <rect x="360" y="124" width="102" height="52" rx="10" fill="var(--color-lavender)" opacity="0.6" />
-        {/* Arterial roads */}
+        
         <g stroke="var(--color-surface)" strokeWidth="11" fill="none" strokeLinecap="round">
           <path d="M-20 104 L660 112" />
           <path d="M-20 194 L660 186" />
@@ -61,7 +61,7 @@ function StylizedMap({ label }: { label: string }) {
           <path d="M336 -20 L344 320" />
           <path d="M488 -20 L474 320" />
         </g>
-        {/* Highlighted approach route */}
+        
         <path
           d="M150 192 L340 189 L338 110"
           stroke="var(--color-primary)"
@@ -73,7 +73,7 @@ function StylizedMap({ label }: { label: string }) {
         />
       </svg>
 
-      {/* Center pin marker with soft pulse */}
+      
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
         <div className="relative flex items-center justify-center">
           <span className="bg-primary absolute h-14 w-14 animate-ping rounded-full opacity-20" aria-hidden="true" />
@@ -128,7 +128,7 @@ export function HomePage() {
       />
 
       <main className="flex-1">
-        {/* Hero */}
+        
         <section id="home" className="px-4 pt-6 sm:px-6 sm:pt-10 lg:px-8" aria-label="Welcome">
           <div className="shadow-lift relative mx-auto flex min-h-[34rem] w-full max-w-6xl items-end overflow-hidden rounded-[2rem] sm:min-h-[36rem] lg:min-h-[34rem] lg:items-center">
             <img src={heroImage} alt="Signature dishes at Restora" className="absolute inset-0 h-full w-full object-cover" />
@@ -156,7 +156,7 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Categories */}
+        
         <section className="mx-auto mt-12 w-full max-w-6xl px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="Categories">
           <SectionHeading eyebrow="Browse" title="Popular Categories" />
           <div className="-mx-4 mt-6 flex gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0">
@@ -187,7 +187,7 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Menu */}
+        
         <section id="menu" className="mx-auto mt-12 w-full max-w-6xl scroll-mt-24 px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="Menu">
           <SectionHeading
             eyebrow={category === "all" ? "Our Menu" : "Filtered"}
@@ -223,7 +223,7 @@ export function HomePage() {
           )}
         </section>
 
-        {/* Special offers (renders only when offers exist) */}
+        
         {OFFERS.length > 0 ? (
           <section className="mx-auto mt-12 w-full max-w-6xl px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="Special offers">
             <SectionHeading eyebrow="Deals" title="Special Offers" />
@@ -243,7 +243,7 @@ export function HomePage() {
           </section>
         ) : null}
 
-        {/* Reserve */}
+        
         <section id="reserve" className="mx-auto mt-12 w-full max-w-6xl scroll-mt-24 px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="Reserve your table">
           <div className="surface-lavender grid items-center gap-6 overflow-hidden rounded-3xl p-4 sm:p-6 md:grid-cols-[1fr_1.1fr] md:gap-10 lg:p-8">
             <div className="aspect-[16/10] w-full overflow-hidden rounded-2xl">
@@ -261,7 +261,7 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Reviews (renders only when reviews exist) */}
+       
         {REVIEWS.length > 0 ? (
           <section className="mx-auto mt-12 w-full max-w-6xl px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="Customer reviews">
             <SectionHeading eyebrow="Testimonials" title="What Guests Say" />
@@ -280,12 +280,10 @@ export function HomePage() {
           </section>
         ) : null}
 
-        {/* Visit Us: Opening hours & location */}
         <section id="contact" className="mx-auto mt-12 w-full max-w-6xl scroll-mt-24 px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="Opening hours and location">
           <SectionHeading eyebrow="Visit Us" title="Hours & Location" />
 
           <div className="mt-6 grid gap-5 lg:grid-cols-12">
-            {/* Dark architectural hours card */}
             <div className="hero-surface shadow-lift flex flex-col justify-between rounded-[2rem] p-6 sm:p-8 lg:col-span-5">
               <div>
                 <p className="text-accent text-xs font-extrabold uppercase tracking-[0.2em]">Weekly Schedule</p>
@@ -323,7 +321,7 @@ export function HomePage() {
               </p>
             </div>
 
-            {/* Map + interactive contact tiles */}
+            
             <div className="surface-card shadow-lift flex flex-col overflow-hidden rounded-[2rem] lg:col-span-7">
               <div className="min-h-[14rem] w-full flex-1">
                 <StylizedMap label={RESTAURANT.address ?? RESTAURANT.name} />
@@ -378,7 +376,7 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Reservation FAQ (after Visit Us) */}
+        
         <section id="faq" className="mx-auto mt-12 w-full max-w-3xl scroll-mt-24 px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="Reservation questions">
           <div className="text-center">
             <p className="text-accent text-xs font-extrabold uppercase tracking-[0.2em]">Good to Know</p>
@@ -402,7 +400,7 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* About Us (at the bottom) */}
+        
         <section id="about-us" className="mx-auto mt-12 w-full max-w-6xl scroll-mt-24 px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="About us">
           <div className="relative lg:flex lg:min-h-[30rem] lg:items-center lg:overflow-hidden lg:rounded-[2rem] lg:shadow-lift">
             <div className="shadow-soft aspect-[16/10] w-full overflow-hidden rounded-3xl lg:absolute lg:inset-0 lg:aspect-auto lg:rounded-none lg:shadow-none">
@@ -423,7 +421,7 @@ export function HomePage() {
         </section>
       </main>
 
-      {/* Footer */}
+      
       <footer className="bg-dark text-inverse mt-16 sm:mt-24">
         <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
           <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr]">

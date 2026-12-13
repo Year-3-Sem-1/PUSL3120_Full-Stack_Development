@@ -148,7 +148,7 @@ export function SiteHeader({
         </div>
       </div>
 
-      {/* Tablet: nav links row (md only; lg has them inline) */}
+      
       <nav className="border-lavender hidden items-center justify-center gap-1 border-t px-4 py-1.5 md:flex lg:hidden" aria-label="Sections">
         {NAV_LINKS.map((link) => (
           <button key={link.id} type="button" onClick={() => goTo(link.id)} className="btn btn-ghost btn-sm">
