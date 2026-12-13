@@ -6,6 +6,7 @@ import { AuthProvider } from "./context/AuthContext.tsx";
 import { CustomersPage } from "./pages/CustomersPage.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
+import { MenuPage } from "./pages/MenuPage.tsx";
 import { SessionPage } from "./pages/SessionPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { StaffPage } from "./pages/StaffPage.tsx";
@@ -31,6 +32,8 @@ export function App() {
             <Route element={<ProtectedRoute />}>
               <Route element={<AppShell />}>
                 <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/menu" element={<MenuPage />} />
+                <Route path="/admin/menu" element={<Navigate to="/menu" replace />} />
                 <Route path="/staff" element={<StaffPage />} />
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/session" element={<SessionPage />} />
