@@ -24,6 +24,8 @@ const envSchema = z.object({
   // Number of reverse-proxy hops to trust for request.ip and rate limiting.
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
   COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  AZURE_STORAGE_CONNECTION_STRING: z.string().trim().min(1).optional(),
+  AZURE_CONTAINER_NAME: z.string().trim().min(1).max(63).default('images'),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -55,6 +57,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     production: values.NODE_ENV === 'production',
     trustProxy: values.TRUST_PROXY,
     cookieSameSite: values.COOKIE_SAMESITE,
+    azureStorageConnectionString: values.AZURE_STORAGE_CONNECTION_STRING,
+    azureContainerName: values.AZURE_CONTAINER_NAME,
   };
 }
 
