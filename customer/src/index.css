@@ -96,6 +96,53 @@
     border-radius: 1.5rem;
   }
 
+  .about-overlay {
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--color-dark) 94%, transparent) 0%,
+      color-mix(in srgb, var(--color-dark) 78%, transparent) 45%,
+      color-mix(in srgb, var(--color-dark) 25%, transparent) 100%
+    );
+  }
+
+  .hero-overlay {
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--color-dark) 35%, transparent) 0%,
+      color-mix(in srgb, var(--color-dark) 78%, transparent) 55%,
+      color-mix(in srgb, var(--color-dark) 94%, transparent) 100%
+    );
+  }
+
+  @media (min-width: 1024px) {
+    .hero-overlay {
+      background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--color-dark) 94%, transparent) 0%,
+        color-mix(in srgb, var(--color-dark) 78%, transparent) 45%,
+        color-mix(in srgb, var(--color-dark) 20%, transparent) 100%
+      );
+    }
+  }
+
+  .shadow-soft {
+    box-shadow: 0 4px 20px color-mix(in srgb, var(--color-dark) 6%, transparent);
+  }
+
+  .shadow-lift {
+    box-shadow: 0 12px 32px color-mix(in srgb, var(--color-dark) 12%, transparent);
+  }
+
+  .surface-muted {
+    background-color: var(--color-bg);
+    border: 1px solid var(--color-lavender);
+  }
+
+  .surface-lavender {
+    background-color: var(--color-lavender-light);
+    border: 1px solid var(--color-lavender);
+  }
+
   .hero-surface {
     background-color: var(--color-dark);
     color: var(--color-surface);
@@ -171,6 +218,10 @@
 
   .bg-inverse-10 {
     background-color: color-mix(in srgb, var(--color-surface) 10%, transparent);
+  }
+
+  .bg-inverse-12 {
+    background-color: color-mix(in srgb, var(--color-surface) 12%, transparent);
   }
 
   /* ---------- Borders ---------- */
@@ -299,6 +350,13 @@
     font-size: 0.78rem;
   }
 
+  .btn-md {
+    min-height: 2.75rem;
+    padding: 0.7rem 1.1rem;
+    border-radius: 0.875rem;
+    font-size: 0.875rem;
+  }
+
   .btn-lg {
     min-height: 3.1rem;
     padding: 0.9rem 1.35rem;
@@ -421,6 +479,18 @@
     color: var(--color-surface);
   }
 
+  .badge-primary-soft {
+    background-color: var(--color-primary-soft);
+    border-color: var(--color-primary-border);
+    color: var(--color-dark);
+  }
+
+  .badge-outline {
+    background-color: transparent;
+    border-color: var(--color-lavender);
+    color: var(--color-muted);
+  }
+
   .badge-on-dark {
     background-color: color-mix(in srgb, var(--color-surface) 12%, transparent);
     border-color: color-mix(in srgb, var(--color-surface) 18%, transparent);
@@ -518,6 +588,10 @@
     height: 1px;
     width: 100%;
     background-color: var(--color-lavender);
+  }
+
+  .modal-overlay {
+    background-color: color-mix(in srgb, var(--color-dark) 55%, transparent);
   }
 
   .loading-bar {
