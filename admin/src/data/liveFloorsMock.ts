@@ -1,7 +1,7 @@
 import type { FloorNotification, FloorTable } from "../types/liveFloors.ts";
 
 export const initialFloorTables: FloorTable[] = [
-  // Hall A — Walk-In
+
   {
     id: "table-w-01",
     label: "W-01",
@@ -124,7 +124,7 @@ export const initialFloorTables: FloorTable[] = [
     upcomingReservation: null,
   },
 
-  // Hall B — Reservable
+
   {
     id: "table-r-01",
     label: "R-01",

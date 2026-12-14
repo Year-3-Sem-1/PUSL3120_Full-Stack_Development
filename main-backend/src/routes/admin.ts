@@ -18,11 +18,29 @@ import {
 import { createStaffAccount, type AuthService } from '../services/auth.js';
 import { getRestaurantSettings, updateRestaurantSettings } from '../services/settings.js';
 import {
+  createAdminTable,
+  deleteAdminTable,
+  forceCloseAdminSession,
+  listAdminFloorTables,
+  releaseAdminReservation,
+  seatAdminReservation,
+  seedDefaultFloorTables,
+  startAdminWalkInSession,
+  updateAdminTable,
+  updateAdminTableSplitMode,
+} from '../services/floors.js';
+import {
   listCustomersQuerySchema,
   listStaffQuerySchema,
   updateCustomerSchema,
   updateStaffSchema,
 } from '../validators/admin.js';
+import {
+  createTableSchema,
+  updateSplitModeSchema,
+  updateTableSchema,
+  walkInSessionSchema,
+} from '../validators/floors.js';
 import { staffRegistration } from '../validators/auth.js';
 import { updateSettingsSchema } from '../validators/settings.js';
 
@@ -118,6 +136,62 @@ export function adminRoutes(auth: AuthService) {
 
   router.post('/customers/:id/revoke-sessions', async (request, response) => {
     response.json(await revokeCustomerSessions(request.params.id));
+  });
+
+  // Live Floors & Tables Monitor
+  router.get('/floors', async (_request, response) => {
+    const tables = await listAdminFloorTables();
+    response.json({ tables });
+  });
+
+  router.post('/floors/seed', async (_request, response) => {
+    const result = await seedDefaultFloorTables();
+    const tables = await listAdminFloorTables();
+    response.json({ ...result, tables });
+  });
+
+  router.post('/tables', async (request, response) => {
+    const input = createTableSchema.parse(request.body);
+    const table = await createAdminTable(input);
+    response.status(201).json({ table });
+  });
+
+  router.patch('/tables/:id', async (request, response) => {
+    const input = updateTableSchema.parse(request.body);
+    const table = await updateAdminTable(request.params.id, input);
+    response.json({ table });
+  });
+
+  router.delete('/tables/:id', async (request, response) => {
+    const result = await deleteAdminTable(request.params.id);
+    response.json(result);
+  });
+
+  router.post('/tables/:id/walk-in', async (request, response) => {
+    const input = walkInSessionSchema.parse(request.body);
+    const table = await startAdminWalkInSession(request.params.id, input);
+    response.status(201).json({ table });
+  });
+
+  router.post('/tables/:id/seat-reservation', async (request, response) => {
+    const table = await seatAdminReservation(request.params.id);
+    response.json({ table });
+  });
+
+  router.post('/tables/:id/release-reservation', async (request, response) => {
+    const table = await releaseAdminReservation(request.params.id);
+    response.json({ table });
+  });
+
+  router.patch('/tables/:id/split-mode', async (request, response) => {
+    const input = updateSplitModeSchema.parse(request.body);
+    const table = await updateAdminTableSplitMode(request.params.id, input.splitMode);
+    response.json({ table });
+  });
+
+  router.post('/tables/:id/force-close', async (request, response) => {
+    const table = await forceCloseAdminSession(request.params.id);
+    response.json({ table });
   });
 
   return router;

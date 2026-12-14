@@ -1,5 +1,19 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ApiError } from "../api/client.ts";
+import {
+  createFloorTable,
+  deleteFloorTable,
+  forceCloseTableSession,
+  listFloorTables,
+  releaseTableReservation,
+  seatTableReservation,
+  seedFloorTables,
+  startWalkInTableSession,
+  updateFloorTable,
+  updateTableSplitMode,
+} from "../api/floors.ts";
 import { ConfirmDialog } from "../components/ConfirmDialog.tsx";
 import {
   ActivityIcon,
@@ -22,7 +36,6 @@ import {
   getSessionRemainingLkr,
   getSessionTotalLkr,
 } from "../components/live-floors/statusConfig.ts";
-import { initialFloorNotifications, initialFloorTables } from "../data/liveFloorsMock.ts";
 import type {
   FloorNotification,
   FloorTable,
@@ -32,12 +45,13 @@ import type {
   TableStatus,
 } from "../types/liveFloors.ts";
 import { cn } from "../utils/cn.ts";
-import { formatNumber } from "../utils/format.ts";
+import { describeApiError, formatNumber } from "../utils/format.ts";
 
 interface HallSectionProps {
   hallType: HallType;
   tables: FloorTable[];
   totalInHall: number;
+  isLoading: boolean;
   selectedTableId: string | null;
   hasActiveFilters: boolean;
   onClearFilters: () => void;
@@ -46,10 +60,34 @@ interface HallSectionProps {
   onEditTable: (table: FloorTable) => void;
 }
 
+function HallSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {Array.from({ length: 4 }).map((_, index) => (
+        <div key={index} className="surface-muted rounded-[1.35rem] p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div className="space-y-2">
+              <div className="skeleton h-5 w-16" />
+              <div className="skeleton h-3.5 w-14" />
+            </div>
+            <div className="skeleton h-6 w-20 rounded-full" />
+          </div>
+          <div className="skeleton mt-4 h-14 w-full rounded-xl" />
+          <div className="mt-4 flex gap-2">
+            <div className="skeleton h-8 flex-1 rounded-xl" />
+            <div className="skeleton h-8 flex-1 rounded-xl" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function HallSection({
   hallType,
   tables,
   totalInHall,
+  isLoading,
   selectedTableId,
   hasActiveFilters,
   onClearFilters,
@@ -81,7 +119,9 @@ function HallSection({
         </span>
       </header>
 
-      {tables.length === 0 ? (
+      {isLoading ? (
+        <HallSkeleton />
+      ) : tables.length === 0 ? (
         <div className="surface-muted flex flex-1 flex-col items-center justify-center rounded-2xl px-6 py-12 text-center">
           <p className="text-heading text-sm font-extrabold">No matching tables in {hallInfo.shortName}</p>
           <p className="text-secondary mt-1 max-w-xs text-xs leading-5">
@@ -122,16 +162,22 @@ function StatMeter({ value, total, tone }: { value: number; total: number; tone:
   );
 }
 
+function errorMessageOf(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) return describeApiError(error.code, fallback);
+  return fallback;
+}
+
 export function LiveFloorsPage() {
-  const [tables, setTables] = useState<FloorTable[]>(initialFloorTables);
-  const [notifications, setNotifications] = useState<FloorNotification[]>(initialFloorNotifications);
+  const queryClient = useQueryClient();
+
   const [hallFilter, setHallFilter] = useState<HallFilter>("all");
   const [statusFilter, setStatusFilter] = useState<TableStatus | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [isLive, setIsLive] = useState(true);
+  const [readAlertIds, setReadAlertIds] = useState<string[]>([]);
 
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
-  const [qrTable, setQrTable] = useState<FloorTable | null>(null);
+  const [qrTableId, setQrTableId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingTable, setEditingTable] = useState<FloorTable | null>(null);
   const [forceCloseTarget, setForceCloseTarget] = useState<FloorTable | null>(null);
@@ -139,6 +185,18 @@ export function LiveFloorsPage() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const notificationsRef = useRef<HTMLDivElement>(null);
+
+  const floorsQuery = useQuery({
+    queryKey: ["admin", "floors"],
+    queryFn: listFloorTables,
+    refetchInterval: isLive ? 5000 : false,
+  });
+
+  const tables = useMemo(() => floorsQuery.data ?? [], [floorsQuery.data]);
+
+  const syncFloors = () => {
+    void queryClient.invalidateQueries({ queryKey: ["admin", "floors"] });
+  };
 
   useEffect(() => {
     if (!notificationsOpen) return;
@@ -158,9 +216,52 @@ export function LiveFloorsPage() {
     };
   }, [notificationsOpen]);
 
+  const notifications = useMemo<FloorNotification[]>(() => {
+    const items: FloorNotification[] = [];
+    for (const table of tables) {
+      if (table.status === "in-checkout" && table.session) {
+        const id = `checkout-${table.id}-${table.session.currentRound}`;
+        items.push({
+          id,
+          title: `Table ${table.label} in checkout`,
+          detail: `Round ${table.session.currentRound} · ${formatLkr(getSessionRemainingLkr(table.session))} remaining`,
+          time: "Live",
+          tableId: table.id,
+          read: readAlertIds.includes(id),
+        });
+      } else if (table.status === "reserved-soon" && table.upcomingReservation) {
+        const id = `reserved-${table.id}-${table.upcomingReservation.time}`;
+        items.push({
+          id,
+          title: `Reservation soon on ${table.label}`,
+          detail: `${table.upcomingReservation.hostName} (${table.upcomingReservation.partySize} Pax) at ${table.upcomingReservation.time}`,
+          time: table.upcomingReservation.time,
+          tableId: table.id,
+          read: readAlertIds.includes(id),
+        });
+      } else if (table.status === "seated" && table.session) {
+        const id = `seated-${table.id}-${table.session.visitId}`;
+        items.push({
+          id,
+          title: `Table ${table.label} active`,
+          detail: `${table.session.hostName} · Round ${table.session.currentRound} (${table.session.groupMembers.length} guests)`,
+          time: "Active",
+          tableId: table.id,
+          read: readAlertIds.includes(id),
+        });
+      }
+    }
+    return items;
+  }, [tables, readAlertIds]);
+
   const selectedTable = useMemo(
     () => tables.find((table) => table.id === selectedTableId) ?? null,
     [tables, selectedTableId],
+  );
+
+  const qrTable = useMemo(
+    () => tables.find((table) => table.id === qrTableId) ?? null,
+    [tables, qrTableId],
   );
 
   const unreadCount = useMemo(
@@ -248,6 +349,148 @@ export function LiveFloorsPage() {
   const existingLabels = useMemo(() => tables.map((table) => table.label), [tables]);
   const hasActiveFilters = Boolean(statusFilter || normalizedSearch);
 
+  /* ---------- Mutations ---------- */
+
+  const createMutation = useMutation({
+    mutationFn: createFloorTable,
+    onSuccess: (created) => {
+      syncFloors();
+      setFormOpen(false);
+      setEditingTable(null);
+      toast.success(`Added Table ${created.label} to ${HALL_LABELS[created.hallType].shortName}.`);
+    },
+    onError: (error) => {
+      toast.error("Could not create table", {
+        description: errorMessageOf(error, "Check the table details and try again."),
+      });
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, values }: { id: string; values: TableFormValues }) =>
+      updateFloorTable(id, values),
+    onSuccess: (updated) => {
+      syncFloors();
+      setFormOpen(false);
+      setEditingTable(null);
+      toast.success(`Updated Table ${updated.label}.`);
+    },
+    onError: (error) => {
+      toast.error("Could not update table", {
+        description: errorMessageOf(error, "Check the table details and try again."),
+      });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteFloorTable,
+    onSuccess: (result) => {
+      syncFloors();
+      if (selectedTableId === result.deletedId) setSelectedTableId(null);
+      if (qrTableId === result.deletedId) setQrTableId(null);
+      if (editingTable?.id === result.deletedId) {
+        setFormOpen(false);
+        setEditingTable(null);
+      }
+      setDeleteTarget(null);
+      toast.success(`Deleted Table ${result.label}.`);
+    },
+    onError: (error) => {
+      toast.error("Could not delete table", {
+        description: errorMessageOf(error, "Please try again."),
+      });
+    },
+  });
+
+  const walkInMutation = useMutation({
+    mutationFn: ({ id, hostName, partySize }: { id: string; hostName: string; partySize: number }) =>
+      startWalkInTableSession(id, { hostName, partySize }),
+    onSuccess: (updated) => {
+      syncFloors();
+      toast.success(`Started walk-in session on Table ${updated.label}`, {
+        description: updated.session
+          ? `Host: ${updated.session.hostName} · Join PIN: ${updated.session.joinPin}`
+          : undefined,
+      });
+    },
+    onError: (error) => {
+      toast.error("Could not start walk-in session", {
+        description: errorMessageOf(error, "Please try again."),
+      });
+    },
+  });
+
+  const seatReservationMutation = useMutation({
+    mutationFn: seatTableReservation,
+    onSuccess: (updated) => {
+      syncFloors();
+      toast.success(`Seated party at Table ${updated.label}.`);
+    },
+    onError: (error) => {
+      toast.error("Could not seat reservation", {
+        description: errorMessageOf(error, "Please try again."),
+      });
+    },
+  });
+
+  const releaseReservationMutation = useMutation({
+    mutationFn: releaseTableReservation,
+    onSuccess: (updated) => {
+      syncFloors();
+      toast.info(`Released reservation hold on Table ${updated.label}.`);
+    },
+    onError: (error) => {
+      toast.error("Could not release reservation", {
+        description: errorMessageOf(error, "Please try again."),
+      });
+    },
+  });
+
+  const splitModeMutation = useMutation({
+    mutationFn: ({ id, splitMode }: { id: string; splitMode: SplitMode }) =>
+      updateTableSplitMode(id, splitMode),
+    onSuccess: () => {
+      syncFloors();
+      toast.success("Split mode saved.");
+    },
+    onError: (error) => {
+      toast.error("Could not update split mode", {
+        description: errorMessageOf(error, "Please try again."),
+      });
+    },
+  });
+
+  const forceCloseMutation = useMutation({
+    mutationFn: forceCloseTableSession,
+    onSuccess: (updated) => {
+      syncFloors();
+      setForceCloseTarget(null);
+      toast.success(`Session for Table ${updated.label} force-closed. Table is now Free.`);
+    },
+    onError: (error) => {
+      toast.error("Could not force close session", {
+        description: errorMessageOf(error, "Please try again."),
+      });
+    },
+  });
+
+  const seedMutation = useMutation({
+    mutationFn: seedFloorTables,
+    onSuccess: (result) => {
+      syncFloors();
+      if (result.seeded) {
+        toast.success(`Loaded ${result.count} starter tables into the database.`);
+      } else {
+        toast.info("Database already has tables.");
+      }
+    },
+    onError: (error) => {
+      toast.error("Could not load starter tables", {
+        description: errorMessageOf(error, "Please try again."),
+      });
+    },
+  });
+
   const clearAllFilters = () => {
     setStatusFilter(null);
     setSearchQuery("");
@@ -269,189 +512,11 @@ export function LiveFloorsPage() {
   };
 
   const handleSaveTable = (values: TableFormValues) => {
-    const slug = `restora-${values.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-
     if (editingTable) {
-      setTables((prev) =>
-        prev.map((table) => {
-          if (table.id !== editingTable.id) return table;
-          const nextStatus: TableStatus = !values.isActive
-            ? "inactive"
-            : table.session
-              ? table.status
-              : table.upcomingReservation
-                ? "reserved-soon"
-                : "free";
-          return {
-            ...table,
-            label: values.label,
-            hallType: values.hallType,
-            capacity: values.capacity,
-            isActive: values.isActive,
-            qrCodeSlug: slug,
-            status: nextStatus,
-          };
-        }),
-      );
-      toast.success(`Updated Table ${values.label}.`);
+      updateMutation.mutate({ id: editingTable.id, values });
     } else {
-      const newTable: FloorTable = {
-        id: `table-${Date.now()}`,
-        label: values.label,
-        hallType: values.hallType,
-        capacity: values.capacity,
-        qrCodeSlug: slug,
-        isActive: values.isActive,
-        status: values.isActive ? "free" : "inactive",
-        session: null,
-        upcomingReservation: null,
-      };
-      setTables((prev) => [...prev, newTable]);
-      toast.success(`Added Table ${values.label} to ${HALL_LABELS[values.hallType].shortName}.`);
+      createMutation.mutate(values);
     }
-
-    setFormOpen(false);
-    setEditingTable(null);
-  };
-
-  const handleChangeSplitMode = (tableId: string, splitMode: SplitMode) => {
-    setTables((prev) =>
-      prev.map((table) => {
-        if (table.id !== tableId || !table.session) return table;
-        return {
-          ...table,
-          session: {
-            ...table.session,
-            splitMode,
-          },
-        };
-      }),
-    );
-    toast.success("Split mode updated.");
-  };
-
-  const handleConfirmForceClose = () => {
-    if (!forceCloseTarget) return;
-    const targetLabel = forceCloseTarget.label;
-    const targetId = forceCloseTarget.id;
-
-    setTables((prev) =>
-      prev.map((table) =>
-        table.id === targetId
-          ? {
-              ...table,
-              status: table.isActive ? "free" : "inactive",
-              session: null,
-            }
-          : table,
-      ),
-    );
-
-    setNotifications((prev) => [
-      {
-        id: `notif-${Date.now()}`,
-        title: `Table ${targetLabel} force-closed`,
-        detail: "Admin override freed the table and ended the active session.",
-        time: "Just now",
-        tableId: targetId,
-        read: false,
-      },
-      ...prev,
-    ]);
-
-    setForceCloseTarget(null);
-    toast.success(`Session for Table ${targetLabel} force-closed. Table is now Free.`);
-  };
-
-  const handleSeatReservation = (table: FloorTable) => {
-    if (!table.upcomingReservation) return;
-    const reservation = table.upcomingReservation;
-
-    setTables((prev) =>
-      prev.map((item) => {
-        if (item.id !== table.id) return item;
-        return {
-          ...item,
-          status: "seated",
-          upcomingReservation: null,
-          session: {
-            visitId: `visit-${Date.now()}`,
-            joinPin: reservation.joinPin,
-            visitType: "reservation",
-            hostName: reservation.hostName,
-            groupMembers: [{ id: `m-${Date.now()}`, name: reservation.hostName, isHost: true }],
-            currentRound: 1,
-            items: [],
-            splitMode: "free-queue",
-            paidLkr: 0,
-          },
-        };
-      }),
-    );
-    toast.success(`Seated ${reservation.hostName}'s party at Table ${table.label}.`);
-  };
-
-  const handleReleaseReservation = (table: FloorTable) => {
-    setTables((prev) =>
-      prev.map((item) =>
-        item.id === table.id
-          ? {
-              ...item,
-              status: item.isActive ? "free" : "inactive",
-              upcomingReservation: null,
-            }
-          : item,
-      ),
-    );
-    toast.info(`Released reservation hold on Table ${table.label}.`);
-  };
-
-  const handleStartWalkIn = (table: FloorTable, hostName: string, partySize: number) => {
-    const pin = String(Math.floor(1000 + Math.random() * 9000));
-    const members = Array.from({ length: partySize }, (_, index) => ({
-      id: `m-${Date.now()}-${index}`,
-      name: index === 0 ? hostName : `Guest ${index + 1}`,
-      isHost: index === 0,
-    }));
-
-    setTables((prev) =>
-      prev.map((item) => {
-        if (item.id !== table.id) return item;
-        return {
-          ...item,
-          status: "seated",
-          session: {
-            visitId: `visit-${Date.now()}`,
-            joinPin: pin,
-            visitType: "walk-in",
-            hostName,
-            groupMembers: members,
-            currentRound: 1,
-            items: [],
-            splitMode: "free-queue",
-            paidLkr: 0,
-          },
-        };
-      }),
-    );
-    toast.success(`Started walk-in session on Table ${table.label}`, {
-      description: `Host: ${hostName} · Join PIN: ${pin}`,
-    });
-  };
-
-  const handleToggleActive = (table: FloorTable, nextActive: boolean) => {
-    setTables((prev) =>
-      prev.map((item) =>
-        item.id === table.id
-          ? {
-              ...item,
-              isActive: nextActive,
-              status: nextActive ? "free" : "inactive",
-            }
-          : item,
-      ),
-    );
-    toast.success(`Table ${table.label} is now ${nextActive ? "active" : "inactive"}.`);
   };
 
   const handleRequestDeleteTable = (table: FloorTable) => {
@@ -464,27 +529,8 @@ export function LiveFloorsPage() {
     setDeleteTarget(table);
   };
 
-  const handleConfirmDeleteTable = () => {
-    if (!deleteTarget) return;
-    const targetId = deleteTarget.id;
-    const targetLabel = deleteTarget.label;
-
-    setTables((prev) => prev.filter((table) => table.id !== targetId));
-    if (selectedTableId === targetId) setSelectedTableId(null);
-    if (editingTable?.id === targetId) {
-      setFormOpen(false);
-      setEditingTable(null);
-    }
-    if (qrTable?.id === targetId) setQrTable(null);
-
-    setDeleteTarget(null);
-    toast.success(`Deleted Table ${targetLabel}.`);
-  };
-
   const handleNotificationClick = (notification: FloorNotification) => {
-    setNotifications((prev) =>
-      prev.map((item) => (item.id === notification.id ? { ...item, read: true } : item)),
-    );
+    setReadAlertIds((prev) => (prev.includes(notification.id) ? prev : [...prev, notification.id]));
     const exists = tables.some((table) => table.id === notification.tableId);
     if (exists) {
       setSelectedTableId(notification.tableId);
@@ -495,7 +541,7 @@ export function LiveFloorsPage() {
   };
 
   const handleMarkAllNotificationsRead = () => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
+    setReadAlertIds(notifications.map((item) => item.id));
   };
 
   const showWalkIn = hallFilter === "all" || hallFilter === "walk-in";
@@ -551,12 +597,32 @@ export function LiveFloorsPage() {
 
   return (
     <div className="space-y-6 lg:space-y-8">
+      {floorsQuery.isError ? (
+        <div className="alert alert-error" role="alert">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-extrabold">Could not load live floor data from the backend.</p>
+              <p className="mt-1 text-xs leading-5">
+                {errorMessageOf(floorsQuery.error, "Verify the API server is running and try again.")}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void floorsQuery.refetch()}
+              className="btn btn-dark btn-sm shrink-0"
+            >
+              Retry now
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Hero Header */}
       <section className="hero-surface animate-fade-up rounded-[1.75rem] p-6 sm:p-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="badge badge-on-dark-muted">Live floor operations</span>
+              <span className="badge badge-on-dark-muted">Live floor operations · MongoDB</span>
               <button
                 type="button"
                 onClick={() => setIsLive((prev) => !prev)}
@@ -569,7 +635,7 @@ export function LiveFloorsPage() {
                     isLive ? "animate-pulse bg-[#f5a623]" : "bg-[#64748b]",
                   )}
                 />
-                <span>{isLive ? "Live monitor" : "Monitor paused"}</span>
+                <span>{isLive ? "Live sync (5s)" : "Auto-sync paused"}</span>
               </button>
             </div>
 
@@ -582,13 +648,24 @@ export function LiveFloorsPage() {
                   Hall A &amp; Hall B Live Status
                 </h2>
                 <p className="text-inverse-70 mt-1 text-xs leading-5 sm:text-sm">
-                  Monitor active sessions, inspect live carts, and add, edit, or remove tables across both halls.
+                  Persisted table layouts, live customer QR sessions, carts, and checkout status across both halls.
                 </p>
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 self-start lg:self-center">
+            {tables.length === 0 && !floorsQuery.isLoading ? (
+              <button
+                type="button"
+                onClick={() => seedMutation.mutate()}
+                disabled={seedMutation.isPending}
+                className="btn btn-on-dark-outline"
+              >
+                {seedMutation.isPending ? "Loading..." : "Load Starter Layout"}
+              </button>
+            ) : null}
+
             <div className="relative" ref={notificationsRef}>
               <button
                 type="button"
@@ -620,26 +697,32 @@ export function LiveFloorsPage() {
                       </button>
                     ) : null}
                   </div>
-                  <ul className="max-h-72 divide-y divide-lavender overflow-y-auto">
-                    {notifications.map((item) => (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() => handleNotificationClick(item)}
-                          className={cn(
-                            "w-full px-4 py-3 text-left transition-colors hover:bg-app",
-                            !item.read && "bg-lavender-light/50",
-                          )}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-heading text-xs font-extrabold">{item.title}</p>
-                            <span className="text-secondary text-[0.65rem] font-semibold">{item.time}</span>
-                          </div>
-                          <p className="text-secondary mt-1 text-[0.72rem] leading-4">{item.detail}</p>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  {notifications.length === 0 ? (
+                    <p className="text-secondary px-4 py-6 text-center text-xs">
+                      No active floor alerts right now.
+                    </p>
+                  ) : (
+                    <ul className="max-h-72 divide-y divide-lavender overflow-y-auto">
+                      {notifications.map((item) => (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onClick={() => handleNotificationClick(item)}
+                            className={cn(
+                              "w-full px-4 py-3 text-left transition-colors hover:bg-app",
+                              !item.read && "bg-lavender-light/50",
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-heading text-xs font-extrabold">{item.title}</p>
+                              <span className="text-secondary text-[0.65rem] font-semibold">{item.time}</span>
+                            </div>
+                            <p className="text-secondary mt-1 text-[0.72rem] leading-4">{item.detail}</p>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               ) : null}
             </div>
@@ -652,132 +735,118 @@ export function LiveFloorsPage() {
         </div>
       </section>
 
-        {/* Live Floor KPI Summary */}
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Floor summary">
-          {kpiCards.map((card, index) => (
-            <button
-              key={card.label}
-              type="button"
-              onClick={card.onClick}
-              className={cn(
-                "stat-card animate-fade-up text-left transition-colors hover:border-strong",
-                card.tone,
-              )}
-              style={{ animationDelay: `${index * 45}ms` }}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-secondary text-[0.65rem] font-extrabold uppercase tracking-[0.16em]">
-                  {card.label}
-                </p>
-                <span className="badge badge-outline">Live</span>
-              </div>
-              <p className="text-heading mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                {card.value}
-              </p>
-              <p className="text-secondary mt-1.5 text-xs leading-5">{card.detail}</p>
-              <StatMeter value={card.meterValue} total={card.meterTotal} tone={card.meterTone} />
-            </button>
-          ))}
-        </section>
-
-        {/* Search, Hall Filter & Status Legend Bar */}
-        <section
-          aria-label="Search, hall filter, and status legend"
-          className="surface-card animate-fade-up space-y-4 p-4 sm:p-5"
-        >
-          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            {/* Search Input */}
-            <div className="relative w-full xl:max-w-sm">
-              <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-secondary" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search by table ID, host name, or PIN..."
-                aria-label="Search tables"
-                className="field pl-10"
-              />
-            </div>
-
-            {/* Hall Filter Segmented Tabs */}
-            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-2xl border border-lavender bg-app p-1.5">
-              <button
-                type="button"
-                onClick={() => setHallFilter("all")}
-                className={cn(
-                  "btn btn-sm",
-                  hallFilter === "all" ? "btn-dark" : "btn-ghost",
-                )}
-              >
-                <GridIcon className="h-3.5 w-3.5" />
-                <span>All Halls ({tables.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setHallFilter("walk-in")}
-                className={cn(
-                  "btn btn-sm",
-                  hallFilter === "walk-in" ? "btn-dark" : "btn-ghost",
-                )}
-              >
-                <WalkInIcon className="h-3.5 w-3.5" />
-                <span>Hall A – Walk-In ({walkInAll.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setHallFilter("reservable")}
-                className={cn(
-                  "btn btn-sm",
-                  hallFilter === "reservable" ? "btn-dark" : "btn-ghost",
-                )}
-              >
-                <CalendarIcon className="h-3.5 w-3.5" />
-                <span>Hall B – Reservable ({reservableAll.length})</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Clickable Status Filter Pills */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-lavender pt-3.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-secondary mr-1 text-[0.65rem] font-extrabold uppercase tracking-[0.16em]">
-                Filter status:
-              </span>
-              {TABLE_STATUS_ORDER.map((status) => {
-                const config = TABLE_STATUS_CONFIG[status];
-                const isSelected = statusFilter === status;
-                return (
-                  <button
-                    key={status}
-                    type="button"
-                    onClick={() => handleToggleStatusFilter(status)}
-                    aria-pressed={isSelected}
-                    className={cn(
-                      "badge transition-all",
-                      config.badgeClass,
-                      isSelected
-                        ? "ring-2 ring-[#f5a623] ring-offset-2"
-                        : "opacity-90 hover:opacity-100",
-                    )}
-                  >
-                    <span className={cn("status-dot", config.dotClass)} />
-                    <span>
-                      {config.legendLabel} ({statusCounts[status]})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {hasActiveFilters || hallFilter !== "all" ? (
-              <button type="button" onClick={clearAllFilters} className="btn btn-ghost btn-sm">
-                Reset filters
-              </button>
-            ) : (
-              <span className="text-secondary text-xs">Click any table card to inspect session &amp; cart.</span>
+      {/* Live Floor KPI Summary */}
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Floor summary">
+        {kpiCards.map((card, index) => (
+          <button
+            key={card.label}
+            type="button"
+            onClick={card.onClick}
+            className={cn(
+              "stat-card animate-fade-up text-left transition-colors hover:border-strong",
+              card.tone,
             )}
+            style={{ animationDelay: `${index * 45}ms` }}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-secondary text-[0.65rem] font-extrabold uppercase tracking-[0.16em]">
+                {card.label}
+              </p>
+              <span className="badge badge-outline">Live</span>
+            </div>
+            <p className="text-heading mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">
+              {floorsQuery.isLoading ? "..." : card.value}
+            </p>
+            <p className="text-secondary mt-1.5 text-xs leading-5">{card.detail}</p>
+            <StatMeter value={card.meterValue} total={card.meterTotal} tone={card.meterTone} />
+          </button>
+        ))}
+      </section>
+
+      {/* Search, Hall Filter & Status Legend Bar */}
+      <section
+        aria-label="Search, hall filter, and status legend"
+        className="surface-card animate-fade-up space-y-4 p-4 sm:p-5"
+      >
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="relative w-full xl:max-w-sm">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-secondary" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search by table ID, host name, or PIN..."
+              aria-label="Search tables"
+              className="field pl-10"
+            />
           </div>
-        </section>
+
+          <div className="inline-flex flex-wrap items-center gap-1.5 rounded-2xl border border-lavender bg-app p-1.5">
+            <button
+              type="button"
+              onClick={() => setHallFilter("all")}
+              className={cn("btn btn-sm", hallFilter === "all" ? "btn-dark" : "btn-ghost")}
+            >
+              <GridIcon className="h-3.5 w-3.5" />
+              <span>All Halls ({tables.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHallFilter("walk-in")}
+              className={cn("btn btn-sm", hallFilter === "walk-in" ? "btn-dark" : "btn-ghost")}
+            >
+              <WalkInIcon className="h-3.5 w-3.5" />
+              <span>Hall A – Walk-In ({walkInAll.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHallFilter("reservable")}
+              className={cn("btn btn-sm", hallFilter === "reservable" ? "btn-dark" : "btn-ghost")}
+            >
+              <CalendarIcon className="h-3.5 w-3.5" />
+              <span>Hall B – Reservable ({reservableAll.length})</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-lavender pt-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-secondary mr-1 text-[0.65rem] font-extrabold uppercase tracking-[0.16em]">
+              Filter status:
+            </span>
+            {TABLE_STATUS_ORDER.map((status) => {
+              const config = TABLE_STATUS_CONFIG[status];
+              const isSelected = statusFilter === status;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => handleToggleStatusFilter(status)}
+                  aria-pressed={isSelected}
+                  className={cn(
+                    "badge transition-all",
+                    config.badgeClass,
+                    isSelected ? "ring-2 ring-[#f5a623] ring-offset-2" : "opacity-90 hover:opacity-100",
+                  )}
+                >
+                  <span className={cn("status-dot", config.dotClass)} />
+                  <span>
+                    {config.legendLabel} ({statusCounts[status]})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {hasActiveFilters || hallFilter !== "all" ? (
+            <button type="button" onClick={clearAllFilters} className="btn btn-ghost btn-sm">
+              Reset filters
+            </button>
+          ) : (
+            <span className="text-secondary text-xs">Click any table card to inspect session &amp; cart.</span>
+          )}
+        </div>
+      </section>
 
       {/* Two-Column Hall Grid */}
       <section
@@ -792,11 +861,12 @@ export function LiveFloorsPage() {
             hallType="walk-in"
             tables={walkInFiltered}
             totalInHall={walkInAll.length}
+            isLoading={floorsQuery.isLoading}
             selectedTableId={selectedTableId}
             hasActiveFilters={hasActiveFilters}
             onClearFilters={clearAllFilters}
             onSelectTable={(table) => setSelectedTableId(table.id)}
-            onViewQr={(table) => setQrTable(table)}
+            onViewQr={(table) => setQrTableId(table.id)}
             onEditTable={handleOpenEditModal}
           />
         ) : null}
@@ -806,11 +876,12 @@ export function LiveFloorsPage() {
             hallType="reservable"
             tables={reservableFiltered}
             totalInHall={reservableAll.length}
+            isLoading={floorsQuery.isLoading}
             selectedTableId={selectedTableId}
             hasActiveFilters={hasActiveFilters}
             onClearFilters={clearAllFilters}
             onSelectTable={(table) => setSelectedTableId(table.id)}
-            onViewQr={(table) => setQrTable(table)}
+            onViewQr={(table) => setQrTableId(table.id)}
             onEditTable={handleOpenEditModal}
           />
         ) : null}
@@ -822,13 +893,27 @@ export function LiveFloorsPage() {
         table={selectedTable}
         modalOpen={anyModalOpen}
         onClose={() => setSelectedTableId(null)}
-        onChangeSplitMode={handleChangeSplitMode}
+        onChangeSplitMode={(tableId, splitMode) =>
+          splitModeMutation.mutate({ id: tableId, splitMode })
+        }
         onRequestForceClose={(table) => setForceCloseTarget(table)}
         onEditTable={handleOpenEditModal}
-        onSeatReservation={handleSeatReservation}
-        onReleaseReservation={handleReleaseReservation}
-        onStartWalkIn={handleStartWalkIn}
-        onToggleActive={handleToggleActive}
+        onSeatReservation={(table) => seatReservationMutation.mutate(table.id)}
+        onReleaseReservation={(table) => releaseReservationMutation.mutate(table.id)}
+        onStartWalkIn={(table, hostName, partySize) =>
+          walkInMutation.mutate({ id: table.id, hostName, partySize })
+        }
+        onToggleActive={(table, nextActive) =>
+          updateMutation.mutate({
+            id: table.id,
+            values: {
+              label: table.label,
+              hallType: table.hallType,
+              capacity: table.capacity,
+              isActive: nextActive,
+            },
+          })
+        }
         onRequestDeleteTable={handleRequestDeleteTable}
       />
 
@@ -846,7 +931,7 @@ export function LiveFloorsPage() {
       />
 
       {/* View QR Modal */}
-      <TableQrModal table={qrTable} onClose={() => setQrTable(null)} />
+      <TableQrModal table={qrTable} onClose={() => setQrTableId(null)} />
 
       {/* Force Close Session Confirmation */}
       <ConfirmDialog
@@ -855,7 +940,10 @@ export function LiveFloorsPage() {
         message="This immediately closes the active visit, clears the live cart, and sets the table back to Free. Use this only if guests left without ending their session."
         confirmLabel="Force Close Session"
         tone="danger"
-        onConfirm={handleConfirmForceClose}
+        pending={forceCloseMutation.isPending}
+        onConfirm={() => {
+          if (forceCloseTarget) forceCloseMutation.mutate(forceCloseTarget.id);
+        }}
         onClose={() => setForceCloseTarget(null)}
       />
 
@@ -863,10 +951,13 @@ export function LiveFloorsPage() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title={`Delete Table ${deleteTarget?.label ?? ""}?`}
-        message={`This permanently removes Table ${deleteTarget?.label ?? ""} (${deleteTarget ? HALL_LABELS[deleteTarget.hallType].shortName : ""}) and its QR slug from the floor monitor.`}
+        message={`This permanently removes Table ${deleteTarget?.label ?? ""} (${deleteTarget ? HALL_LABELS[deleteTarget.hallType].shortName : ""}) and its QR slug from MongoDB.`}
         confirmLabel="Delete Table"
         tone="danger"
-        onConfirm={handleConfirmDeleteTable}
+        pending={deleteMutation.isPending}
+        onConfirm={() => {
+          if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+        }}
         onClose={() => setDeleteTarget(null)}
       />
     </div>
