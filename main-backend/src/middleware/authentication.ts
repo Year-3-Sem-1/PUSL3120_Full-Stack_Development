@@ -8,15 +8,16 @@ declare module 'express-serve-static-core' {
   }
 }
 
-export const requireAuth = (auth: AuthService): RequestHandler => async (request, _response, next) => {
-  const match = /^Bearer (\S+)$/i.exec(request.get('authorization') ?? '');
-  if (!match) throw new HttpError(401, 'AUTHENTICATION_REQUIRED');
-  request.authUser = await auth.authenticate(match[1]);
-  next();
-};
+export const requireAuth =
+  (auth: AuthService): RequestHandler =>
+  async (request, _response, next) => {
+    const match = /^Bearer (\S+)$/i.exec(request.get('authorization') ?? '');
+    if (!match) throw new HttpError(401, 'AUTHENTICATION_REQUIRED');
+    request.authUser = await auth.authenticate(match[1]);
+    next();
+  };
 
 export function currentUser(request: Request): PublicUser {
   if (!request.authUser) throw new HttpError(401, 'AUTHENTICATION_REQUIRED');
   return request.authUser;
 }
-

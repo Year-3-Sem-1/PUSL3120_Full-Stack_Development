@@ -16,26 +16,38 @@ export const listStaffQuerySchema = z.object({
 
 export const listCustomersQuerySchema = z.object(paginationQuery);
 
-export const updateStaffSchema = z.strictObject({
-  name: nameSchema.optional(),
-  email: emailSchema.optional(),
-  phone: phoneSchema,
-  role: z.enum(staffRoles).optional(),
-  password: strongPasswordSchema.optional(),
-}).refine(
-  (data) => data.name !== undefined || data.email !== undefined || data.phone !== undefined
-    || data.role !== undefined || data.password !== undefined,
-  { message: 'At least one field must be provided' },
-);
+export const updateStaffSchema = z
+  .strictObject({
+    name: nameSchema.optional(),
+    email: emailSchema.optional(),
+    phone: phoneSchema,
+    role: z.enum(staffRoles).optional(),
+    password: strongPasswordSchema.optional(),
+  })
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      data.email !== undefined ||
+      data.phone !== undefined ||
+      data.role !== undefined ||
+      data.password !== undefined,
+    { message: 'At least one field must be provided' },
+  );
 
-export const updateCustomerSchema = z.strictObject({
-  name: nameSchema.optional(),
-  email: emailSchema.optional(),
-  phone: phoneSchema,
-  noShowCount: z.number().int().min(0).max(999).optional(),
-  password: strongPasswordSchema.optional(),
-}).refine(
-  (data) => data.name !== undefined || data.email !== undefined || data.phone !== undefined
-    || data.noShowCount !== undefined || data.password !== undefined,
-  { message: 'At least one field must be provided' },
-);
+export const updateCustomerSchema = z
+  .strictObject({
+    name: nameSchema.optional(),
+    email: emailSchema.optional(),
+    phone: phoneSchema,
+    noShowCount: z.number().int().min(0).max(999).optional(),
+    password: strongPasswordSchema.optional(),
+  })
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      data.email !== undefined ||
+      data.phone !== undefined ||
+      data.noShowCount !== undefined ||
+      data.password !== undefined,
+    { message: 'At least one field must be provided' },
+  );

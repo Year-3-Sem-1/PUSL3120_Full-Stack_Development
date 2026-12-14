@@ -30,11 +30,7 @@ import {
   updateMenuItem,
 } from '../services/menu.js';
 import { getRestaurantSettings, updateRestaurantSettings } from '../services/settings.js';
-import {
-  ALLOWED_IMAGE_MIME_TYPES,
-  MAX_IMAGE_BYTES,
-  uploadMenuImage,
-} from '../services/storage.js';
+import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, uploadMenuImage } from '../services/storage.js';
 import { HttpError } from '../utils/http-error.js';
 import {
   createAdminTable,

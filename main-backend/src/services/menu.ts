@@ -18,7 +18,15 @@ type CategoryRecord = Pick<
 
 type MenuItemRecord = Pick<
   MenuItemData,
-  'categoryId' | 'name' | 'description' | 'priceLkr' | 'imageUrl' | 'dietaryTags' | 'isAvailable' | 'createdAt' | 'updatedAt'
+  | 'categoryId'
+  | 'name'
+  | 'description'
+  | 'priceLkr'
+  | 'imageUrl'
+  | 'dietaryTags'
+  | 'isAvailable'
+  | 'createdAt'
+  | 'updatedAt'
 > & {
   _id: { toString(): string };
 };

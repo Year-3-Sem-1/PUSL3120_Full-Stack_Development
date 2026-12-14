@@ -19,7 +19,9 @@ function ledgerFor(database: Database) {
 }
 
 export async function migrationStatus(database: Database) {
-  const records = await ledgerFor(database).find({ _id: { $in: migrations.map(({ id }) => id) } }).toArray();
+  const records = await ledgerFor(database)
+    .find({ _id: { $in: migrations.map(({ id }) => id) } })
+    .toArray();
   const applied = new Map(records.map(({ _id, appliedAt }) => [_id, appliedAt]));
   return migrations.map(({ id }) => ({ id, appliedAt: applied.get(id) ?? null }));
 }

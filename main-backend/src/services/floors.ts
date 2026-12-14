@@ -2,13 +2,7 @@ import mongoose, { type HydratedDocument } from 'mongoose';
 import { Customer } from '../model/accounts.js';
 import { Cart, type CartData } from '../model/cart.js';
 import { Checkout, type CheckoutData, type SplitMode } from '../model/checkout.js';
-import {
-  DiningTable,
-  TableVisit,
-  type DiningTableData,
-  type TableType,
-  type TableVisitData,
-} from '../model/dining.js';
+import { DiningTable, TableVisit, type DiningTableData, type TableType, type TableVisitData } from '../model/dining.js';
 import { getRestaurantSettings } from './settings.js';
 import { HttpError, isDuplicateKey } from '../utils/http-error.js';
 
@@ -112,17 +106,14 @@ async function hydrateAdminTables(tables: TableDoc[]): Promise<AdminFloorTableVi
   ]);
 
   const visitIds = activeVisits.map((visit) => visit._id);
-  const carts = visitIds.length > 0
-    ? await Cart.find({ visitId: { $in: visitIds }, status: { $ne: 'closed' } }).exec()
-    : [];
+  const carts =
+    visitIds.length > 0 ? await Cart.find({ visitId: { $in: visitIds }, status: { $ne: 'closed' } }).exec() : [];
 
   const checkoutIds = carts
     .map((cart) => cart.activeCheckoutId)
     .filter((id): id is NonNullable<typeof id> => Boolean(id));
 
-  const checkouts = checkoutIds.length > 0
-    ? await Checkout.find({ _id: { $in: checkoutIds } }).exec()
-    : [];
+  const checkouts = checkoutIds.length > 0 ? await Checkout.find({ _id: { $in: checkoutIds } }).exec() : [];
 
   const activeVisitByTable = new Map<string, VisitDoc>();
   for (const visit of activeVisits) {
@@ -152,9 +143,7 @@ async function hydrateAdminTables(tables: TableDoc[]): Promise<AdminFloorTableVi
     const activeVisit = activeVisitByTable.get(tableId) ?? null;
     const upcomingVisit = activeVisit ? null : (upcomingVisitByTable.get(tableId) ?? null);
     const cart = activeVisit ? (cartByVisit.get(activeVisit._id.toString()) ?? null) : null;
-    const checkout = cart?.activeCheckoutId
-      ? (checkoutById.get(cart.activeCheckoutId.toString()) ?? null)
-      : null;
+    const checkout = cart?.activeCheckoutId ? (checkoutById.get(cart.activeCheckoutId.toString()) ?? null) : null;
 
     let status: LiveTableStatus = 'free';
     if (!table.isActive) {
@@ -324,10 +313,7 @@ export async function deleteAdminTable(tableId: string) {
   return { deletedId: tableId, label: existing.label };
 }
 
-export async function startAdminWalkInSession(
-  tableId: string,
-  input: { hostName: string; partySize: number },
-) {
+export async function startAdminWalkInSession(tableId: string, input: { hostName: string; partySize: number }) {
   assertObjectId(tableId);
   const table = await DiningTable.findById(tableId).exec();
   if (!table) throw new HttpError(404, 'TABLE_NOT_FOUND');
@@ -488,10 +474,7 @@ export async function updateAdminTableSplitMode(tableId: string, splitMode: Spli
   if (!cart) throw new HttpError(404, 'CART_NOT_FOUND');
 
   if (cart.activeCheckoutId) {
-    await Checkout.updateOne(
-      { _id: cart.activeCheckoutId },
-      { $set: { splitMode } },
-    ).exec();
+    await Checkout.updateOne({ _id: cart.activeCheckoutId }, { $set: { splitMode } }).exec();
   } else {
     const totalAmountLkr = computeItemsTotal(cart.items);
     const checkout = await Checkout.create({
@@ -549,11 +532,7 @@ export async function forceCloseAdminSession(tableId: string) {
       { session: transaction },
     ).exec();
 
-    await DiningTable.updateOne(
-      { _id: table._id },
-      { $set: { activeVisitId: null } },
-      { session: transaction },
-    ).exec();
+    await DiningTable.updateOne({ _id: table._id }, { $set: { activeVisitId: null } }, { session: transaction }).exec();
   });
 
   return getAdminFloorTableById(tableId);
@@ -575,16 +554,86 @@ export async function seedDefaultFloorTables(): Promise<{ seeded: boolean; count
   await mongoose.connection.transaction(async (transaction) => {
     const createdTables = await DiningTable.insertMany(
       [
-        { label: 'W-01', hall: HALL_DISPLAY['walk-in'], tableType: 'walk-in', capacity: 4, qrCodeSlug: 'restora-w-01', isActive: true },
-        { label: 'W-02', hall: HALL_DISPLAY['walk-in'], tableType: 'walk-in', capacity: 4, qrCodeSlug: 'restora-w-02', isActive: true },
-        { label: 'W-03', hall: HALL_DISPLAY['walk-in'], tableType: 'walk-in', capacity: 2, qrCodeSlug: 'restora-w-03', isActive: true },
-        { label: 'W-04', hall: HALL_DISPLAY['walk-in'], tableType: 'walk-in', capacity: 6, qrCodeSlug: 'restora-w-04', isActive: true },
-        { label: 'W-05', hall: HALL_DISPLAY['walk-in'], tableType: 'walk-in', capacity: 4, qrCodeSlug: 'restora-w-05', isActive: true },
-        { label: 'W-06', hall: HALL_DISPLAY['walk-in'], tableType: 'walk-in', capacity: 4, qrCodeSlug: 'restora-w-06', isActive: true },
-        { label: 'R-01', hall: HALL_DISPLAY.reservable, tableType: 'reservable', capacity: 4, qrCodeSlug: 'restora-r-01', isActive: true },
-        { label: 'R-02', hall: HALL_DISPLAY.reservable, tableType: 'reservable', capacity: 8, qrCodeSlug: 'restora-r-02', isActive: true },
-        { label: 'R-03', hall: HALL_DISPLAY.reservable, tableType: 'reservable', capacity: 2, qrCodeSlug: 'restora-r-03', isActive: true },
-        { label: 'R-04', hall: HALL_DISPLAY.reservable, tableType: 'reservable', capacity: 6, qrCodeSlug: 'restora-r-04', isActive: false },
+        {
+          label: 'W-01',
+          hall: HALL_DISPLAY['walk-in'],
+          tableType: 'walk-in',
+          capacity: 4,
+          qrCodeSlug: 'restora-w-01',
+          isActive: true,
+        },
+        {
+          label: 'W-02',
+          hall: HALL_DISPLAY['walk-in'],
+          tableType: 'walk-in',
+          capacity: 4,
+          qrCodeSlug: 'restora-w-02',
+          isActive: true,
+        },
+        {
+          label: 'W-03',
+          hall: HALL_DISPLAY['walk-in'],
+          tableType: 'walk-in',
+          capacity: 2,
+          qrCodeSlug: 'restora-w-03',
+          isActive: true,
+        },
+        {
+          label: 'W-04',
+          hall: HALL_DISPLAY['walk-in'],
+          tableType: 'walk-in',
+          capacity: 6,
+          qrCodeSlug: 'restora-w-04',
+          isActive: true,
+        },
+        {
+          label: 'W-05',
+          hall: HALL_DISPLAY['walk-in'],
+          tableType: 'walk-in',
+          capacity: 4,
+          qrCodeSlug: 'restora-w-05',
+          isActive: true,
+        },
+        {
+          label: 'W-06',
+          hall: HALL_DISPLAY['walk-in'],
+          tableType: 'walk-in',
+          capacity: 4,
+          qrCodeSlug: 'restora-w-06',
+          isActive: true,
+        },
+        {
+          label: 'R-01',
+          hall: HALL_DISPLAY.reservable,
+          tableType: 'reservable',
+          capacity: 4,
+          qrCodeSlug: 'restora-r-01',
+          isActive: true,
+        },
+        {
+          label: 'R-02',
+          hall: HALL_DISPLAY.reservable,
+          tableType: 'reservable',
+          capacity: 8,
+          qrCodeSlug: 'restora-r-02',
+          isActive: true,
+        },
+        {
+          label: 'R-03',
+          hall: HALL_DISPLAY.reservable,
+          tableType: 'reservable',
+          capacity: 2,
+          qrCodeSlug: 'restora-r-03',
+          isActive: true,
+        },
+        {
+          label: 'R-04',
+          hall: HALL_DISPLAY.reservable,
+          tableType: 'reservable',
+          capacity: 6,
+          qrCodeSlug: 'restora-r-04',
+          isActive: false,
+        },
       ],
       { session: transaction },
     );
@@ -829,16 +878,11 @@ export async function getCustomerTableSession(slug: string, customerId: string) 
   const table = await resolveTableBySlug(slug);
   const [hydrated] = await hydrateAdminTables([table]);
   const activeVisit = await TableVisit.findOne({ tableId: table._id, status: 'seated' }).exec();
-  const cart = activeVisit
-    ? await Cart.findOne({ visitId: activeVisit._id, status: { $ne: 'closed' } }).exec()
-    : null;
+  const cart = activeVisit ? await Cart.findOne({ visitId: activeVisit._id, status: { $ne: 'closed' } }).exec() : null;
 
-  const isHost = Boolean(
-    activeVisit?.hostCustomerId && activeVisit.hostCustomerId.toString() === customerId,
-  );
+  const isHost = Boolean(activeVisit?.hostCustomerId && activeVisit.hostCustomerId.toString() === customerId);
   const isParticipant = Boolean(
-    isHost ||
-      cart?.participants.some((participant) => participant.customerId?.toString() === customerId),
+    isHost || cart?.participants.some((participant) => participant.customerId?.toString() === customerId),
   );
 
   return {
@@ -854,29 +898,20 @@ export async function getCustomerTableSession(slug: string, customerId: string) 
     },
     joined: isParticipant,
     isHost,
-    session: isParticipant && hydrated.session
-      ? {
-          ...hydrated.session,
-          totalLkr: computeItemsTotal(hydrated.session.items),
-          remainingLkr: Math.max(
-            0,
-            computeItemsTotal(hydrated.session.items) - hydrated.session.paidLkr,
-          ),
-        }
-      : null,
+    session:
+      isParticipant && hydrated.session
+        ? {
+            ...hydrated.session,
+            totalLkr: computeItemsTotal(hydrated.session.items),
+            remainingLkr: Math.max(0, computeItemsTotal(hydrated.session.items) - hydrated.session.paidLkr),
+          }
+        : null,
   };
 }
 
-export async function startCustomerTableSession(
-  slug: string,
-  customerId: string,
-  partySize: number,
-) {
+export async function startCustomerTableSession(slug: string, customerId: string, partySize: number) {
   assertObjectId(customerId);
-  const [table, customer] = await Promise.all([
-    resolveTableBySlug(slug),
-    Customer.findById(customerId).exec(),
-  ]);
+  const [table, customer] = await Promise.all([resolveTableBySlug(slug), Customer.findById(customerId).exec()]);
 
   if (!customer || customer.disabledAt) throw new HttpError(403, 'ACCOUNT_DISABLED');
   if (!table.isActive) throw new HttpError(409, 'TABLE_NOT_ACTIVE');
@@ -942,16 +977,9 @@ export async function startCustomerTableSession(
   return getCustomerTableSession(slug, customerId);
 }
 
-export async function joinCustomerTableSession(
-  slug: string,
-  customerId: string,
-  joinPin: string,
-) {
+export async function joinCustomerTableSession(slug: string, customerId: string, joinPin: string) {
   assertObjectId(customerId);
-  const [table, customer] = await Promise.all([
-    resolveTableBySlug(slug),
-    Customer.findById(customerId).exec(),
-  ]);
+  const [table, customer] = await Promise.all([resolveTableBySlug(slug), Customer.findById(customerId).exec()]);
 
   if (!customer || customer.disabledAt) throw new HttpError(403, 'ACCOUNT_DISABLED');
   if (!table.isActive) throw new HttpError(409, 'TABLE_NOT_ACTIVE');
@@ -963,9 +991,7 @@ export async function joinCustomerTableSession(
   const cart = await Cart.findOne({ visitId: visit._id, status: { $ne: 'closed' } }).exec();
   if (!cart) throw new HttpError(404, 'CART_NOT_FOUND');
 
-  const alreadyJoined = cart.participants.some(
-    (participant) => participant.customerId?.toString() === customerId,
-  );
+  const alreadyJoined = cart.participants.some((participant) => participant.customerId?.toString() === customerId);
 
   if (!alreadyJoined) {
     if (cart.participants.length >= table.capacity) {
@@ -993,8 +1019,7 @@ async function requireJoinedCart(slug: string, customerId: string) {
   if (!cart) throw new HttpError(404, 'CART_NOT_FOUND');
 
   const isHost = visit.hostCustomerId?.toString() === customerId;
-  const isParticipant =
-    isHost || cart.participants.some((p) => p.customerId?.toString() === customerId);
+  const isParticipant = isHost || cart.participants.some((p) => p.customerId?.toString() === customerId);
   if (!isParticipant) throw new HttpError(403, 'NOT_IN_TABLE_SESSION');
 
   return { table, visit, cart, isHost };
@@ -1040,11 +1065,7 @@ export async function addCustomerCartItem(
   return getCustomerTableSession(slug, customerId);
 }
 
-export async function startCustomerCheckout(
-  slug: string,
-  customerId: string,
-  splitMode: SplitMode,
-) {
+export async function startCustomerCheckout(slug: string, customerId: string, splitMode: SplitMode) {
   const { table, visit, cart } = await requireJoinedCart(slug, customerId);
   if (cart.items.length === 0) throw new HttpError(400, 'EMPTY_CART');
 
@@ -1097,11 +1118,7 @@ export async function startCustomerCheckout(
   return getCustomerTableSession(slug, customerId);
 }
 
-export async function payCustomerCheckout(
-  slug: string,
-  customerId: string,
-  amountLkr: number,
-) {
+export async function payCustomerCheckout(slug: string, customerId: string, amountLkr: number) {
   const { cart } = await requireJoinedCart(slug, customerId);
   if (!cart.activeCheckoutId || cart.status !== 'in-checkout') {
     throw new HttpError(409, 'NO_ACTIVE_CHECKOUT');
@@ -1159,11 +1176,7 @@ export async function endCustomerTableSession(slug: string, customerId: string) 
       { session: transaction },
     ).exec();
 
-    await DiningTable.updateOne(
-      { _id: table._id },
-      { $set: { activeVisitId: null } },
-      { session: transaction },
-    ).exec();
+    await DiningTable.updateOne({ _id: table._id }, { $set: { activeVisitId: null } }, { session: transaction }).exec();
   });
 
   return getCustomerTableSession(slug, customerId);

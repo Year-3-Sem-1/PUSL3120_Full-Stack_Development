@@ -16,50 +16,63 @@ const stripPasswordHash = {
   },
 };
 
-const userSchema = new Schema({
-  name: text(100),
-  email: emailField,
-  passwordHash: passwordHashField,
-  phone: phoneField,
-  role: { type: String, enum: staffRoles, required: true },
-  disabledAt: { type: Date, default: null },
-}, options);
+const userSchema = new Schema(
+  {
+    name: text(100),
+    email: emailField,
+    passwordHash: passwordHashField,
+    phone: phoneField,
+    role: { type: String, enum: staffRoles, required: true },
+    disabledAt: { type: Date, default: null },
+  },
+  options,
+);
 userSchema.set('toJSON', stripPasswordHash);
 userSchema.index({ email: 1 }, { unique: true });
 
-const customerSchema = new Schema({
-  name: text(100),
-  email: emailField,
-  passwordHash: passwordHashField,
-  phone: phoneField,
-  noShowCount: { ...integer(0), default: 0 },
-  disabledAt: { type: Date, default: null },
-}, options);
+const customerSchema = new Schema(
+  {
+    name: text(100),
+    email: emailField,
+    passwordHash: passwordHashField,
+    phone: phoneField,
+    noShowCount: { ...integer(0), default: 0 },
+    disabledAt: { type: Date, default: null },
+  },
+  options,
+);
 customerSchema.set('toJSON', stripPasswordHash);
 customerSchema.index({ email: 1 }, { unique: true });
 
-const settingsSchema = new Schema({
-  _id: { type: String, enum: ['restaurant'], default: 'restaurant' },
-  name: text(120),
-  timezone: {
-    ...text(80),
-    validate: {
-      validator(value: string) {
-        try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; }
-        catch { return false; }
+const settingsSchema = new Schema(
+  {
+    _id: { type: String, enum: ['restaurant'], default: 'restaurant' },
+    name: text(120),
+    timezone: {
+      ...text(80),
+      validate: {
+        validator(value: string) {
+          try {
+            new Intl.DateTimeFormat('en', { timeZone: value });
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        message: 'Use a valid time zone',
       },
-      message: 'Use a valid time zone',
     },
+    currency: { type: String, enum: ['LKR'], default: 'LKR', required: true },
+    bookingHours: [weeklyWindow],
+    defaultVisitMinutes: { ...integer(15, 480), default: 90 },
+    minReservationMinutes: { ...integer(15, 480), default: 30 },
+    maxReservationMinutes: { ...integer(15, 480), default: 180 },
+    noShowWarningMinutes: { ...integer(1, 120), default: 10 },
+    noShowCancelMinutes: { ...integer(2, 180), default: 20 },
+    freeSplitTurnSeconds: { ...integer(10, 300), default: 30 },
   },
-  currency: { type: String, enum: ['LKR'], default: 'LKR', required: true },
-  bookingHours: [weeklyWindow],
-  defaultVisitMinutes: { ...integer(15, 480), default: 90 },
-  minReservationMinutes: { ...integer(15, 480), default: 30 },
-  maxReservationMinutes: { ...integer(15, 480), default: 180 },
-  noShowWarningMinutes: { ...integer(1, 120), default: 10 },
-  noShowCancelMinutes: { ...integer(2, 180), default: 20 },
-  freeSplitTurnSeconds: { ...integer(10, 300), default: 30 },
-}, options);
+  options,
+);
 settingsSchema.pre('validate', function () {
   if (this.maxReservationMinutes < this.minReservationMinutes) {
     this.invalidate('maxReservationMinutes', 'Maximum must be at least the minimum');

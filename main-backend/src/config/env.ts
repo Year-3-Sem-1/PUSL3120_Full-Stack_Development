@@ -4,14 +4,18 @@ import { z } from 'zod';
 dotenv.config({ quiet: true });
 
 const mongoUri = z.string().regex(/^mongodb(?:\+srv)?:\/\/\S+$/);
-const originSchema = z.string().trim().max(2048).refine((value) => {
-  try {
-    const url = new URL(value);
-    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value;
-  } catch {
-    return false;
-  }
-}, 'Use a full origin such as https://admin.example.com'); // no need
+const originSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value;
+    } catch {
+      return false;
+    }
+  }, 'Use a full origin such as https://admin.example.com'); // no need
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -31,13 +35,17 @@ const envSchema = z.object({
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const result = envSchema.safeParse(env);
   if (!result.success) {
-    throw new Error(`Missing or invalid settings: ${result.error.issues.map((issue) => issue.path.join('.')).join(', ')}`);
+    throw new Error(
+      `Missing or invalid settings: ${result.error.issues.map((issue) => issue.path.join('.')).join(', ')}`,
+    );
   }
   const values = result.data;
   const configuredOrigins = [
     ...(values.APP_ORIGIN ? [values.APP_ORIGIN] : []),
     ...(values.APP_ORIGINS?.split(',') ?? []),
-  ].map((origin) => origin.trim()).filter(Boolean);
+  ]
+    .map((origin) => origin.trim())
+    .filter(Boolean);
   const appOrigins = [...new Set(configuredOrigins)];
   if (appOrigins.length === 0) {
     throw new Error('Set APP_ORIGIN or APP_ORIGINS to the browser origin(s) of the frontends');

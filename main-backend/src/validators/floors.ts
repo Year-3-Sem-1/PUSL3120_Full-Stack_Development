@@ -39,7 +39,10 @@ export const customerStartSessionSchema = z.strictObject({
 });
 
 export const customerJoinSessionSchema = z.strictObject({
-  joinPin: z.string().trim().regex(/^\d{4}$/, 'Enter a 4-digit join PIN'),
+  joinPin: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, 'Enter a 4-digit join PIN'),
 });
 
 export const customerAddItemSchema = z.strictObject({

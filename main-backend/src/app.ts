@@ -21,7 +21,9 @@ export function createApp(config: AppConfig) {
     next();
   });
   app.use(express.json({ limit: '16kb' }), cookieParser());
-  app.get('/health/live', (_request, response) => { response.json({ status: 'ok' }); });
+  app.get('/health/live', (_request, response) => {
+    response.json({ status: 'ok' });
+  });
   app.get('/health/ready', (_request, response) => {
     const ready = databaseIsReady();
     response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
@@ -29,7 +31,9 @@ export function createApp(config: AppConfig) {
   app.use('/api/auth', authRoutes(config, auth));
   app.use('/api/admin', adminRoutes(config, auth));
   app.use('/api/tables', tableRoutes(auth));
-  app.use((_request, response) => { response.status(404).json({ error: 'NOT_FOUND' }); });
+  app.use((_request, response) => {
+    response.status(404).json({ error: 'NOT_FOUND' });
+  });
   app.use(handleError);
   return app;
 }
