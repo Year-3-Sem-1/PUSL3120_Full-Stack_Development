@@ -11,11 +11,11 @@ export const contributionTypes = ['member-share', 'host-remainder'] as const;
 export type ContributionType = (typeof contributionTypes)[number];
 
 const checkoutItemSchema = new Schema({
-  menuItemId: ref('MenuItem'),
+  menuItemId: { ...ref('MenuItem', false), default: null },
   name: { type: String, trim: true, maxlength: 120, required: true },
   unitPriceLkr: { type: Number, min: 0, required: true },
   quantity: { type: Number, min: 1, required: true },
-  addedByCustomerId: ref('Customer'),
+  addedByCustomerId: { ...ref('Customer', false), default: null },
 }, { _id: false });
 
 const checkoutAllocationSchema = new Schema({

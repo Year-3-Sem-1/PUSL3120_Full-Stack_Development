@@ -26,7 +26,8 @@ diningTableSchema.index({ tableType: 1, isActive: 1 });
 
 const tableVisitSchema = new Schema({
   tableId: ref('DiningTable'),
-  hostCustomerId: ref('Customer'),
+  hostCustomerId: { ...ref('Customer', false), default: null },
+  hostName: { type: String, trim: true, maxlength: 100, default: 'Guest' },
   visitType: { type: String, enum: visitTypes, required: true },
   partySize: integer(1, 30),
   joinPin: { type: String, match: /^\d{4}$/, required: true },

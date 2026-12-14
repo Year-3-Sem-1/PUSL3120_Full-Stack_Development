@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import logoUrl from "../assets/logo.webp";
@@ -13,6 +13,7 @@ const navItems = [
   { to: "/customers", code: "04", label: "Customers", caption: "Profiles and status" },
   { to: "/session", code: "05", label: "Session & JWT", caption: "Token security" },
   { to: "/settings", code: "06", label: "Settings", caption: "Timers and hours" },
+  { to: "/live-floors", code: "06", label: "Live floors & tables", caption: "Halls and live tables" },
 ];
 
 const routeTitles: Record<string, { title: string; subtitle: string; section: string }> = {
@@ -45,6 +46,11 @@ const routeTitles: Record<string, { title: string; subtitle: string; section: st
     title: "Restaurant settings",
     subtitle: "Configure regional defaults, automation timers, and weekly operating hours.",
     section: "Settings",
+  },
+  "/live-floors": {
+    title: "Live floor & tables monitor",
+    subtitle: "Real-time overview of table status, active sessions, and live bills across both halls.",
+    section: "Live Floors & Tables",
   },
 };
 
