@@ -308,4 +308,4 @@ export function adminRoutes(config: AppConfig, auth: AuthService) {
   });
 
   return router;
-}}
+})}
