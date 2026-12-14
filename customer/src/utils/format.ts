@@ -10,6 +10,10 @@ export function initialsFor(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+export function formatPrice(amount: number): string {
+  return `LKR ${amount.toLocaleString("en-LK", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+}
+
 export function formatLongDate(value: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-US", {
     weekday: "long",

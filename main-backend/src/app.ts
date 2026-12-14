@@ -28,7 +28,7 @@ export function createApp(config: AppConfig) {
     response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
   });
   app.use('/api/auth', authRoutes(config, auth));
-  app.use('/api/admin', adminRoutes(auth));
+  app.use('/api/admin', adminRoutes(config, auth));
   app.use('/api/tables', tableRoutes(auth));
   app.use((_request, response) => { response.status(404).json({ error: 'NOT_FOUND' }); });
   app.use(handleError);

@@ -25,6 +25,15 @@ export function Modal({ open, title, subtitle, eyebrow, size = "md", onClose, ch
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
+  // Parents usually pass an inline onClose callback. Keep the latest callback
+  // in a ref so the dialog effect below only runs when the dialog opens or
+  // closes; otherwise every parent render would restore focus to the element
+  // that opened the dialog and steal focus from the field being typed in.
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -38,7 +47,7 @@ export function Modal({ open, title, subtitle, eyebrow, size = "md", onClose, ch
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -67,7 +76,7 @@ export function Modal({ open, title, subtitle, eyebrow, size = "md", onClose, ch
       document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
