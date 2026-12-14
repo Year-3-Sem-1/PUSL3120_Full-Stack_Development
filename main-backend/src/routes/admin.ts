@@ -36,6 +36,7 @@ import {
   uploadMenuImage,
 } from '../services/storage.js';
 import { HttpError } from '../utils/http-error.js';
+import {
   createAdminTable,
   deleteAdminTable,
   forceCloseAdminSession,
@@ -307,4 +308,4 @@ export function adminRoutes(config: AppConfig, auth: AuthService) {
   });
 
   return router;
-}
+}}
