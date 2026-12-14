@@ -126,6 +126,11 @@ const errorMessages: Record<string, string> = {
   IMAGE_TOO_LARGE: "Image must be 5 MB or smaller.",
   IMAGE_REQUIRED: "Select an image file to upload.",
   INVALID_IMAGE_UPLOAD: "The uploaded image could not be processed.",
+  TABLE_ALREADY_EXISTS: "A table with that ID or QR slug already exists.",
+  TABLE_NOT_FOUND: "That table could not be found. Refreshing the floor.",
+  ACTIVE_SESSION_EXISTS: "Close the active dining session before modifying or deleting this table.",
+  TABLE_NOT_ACTIVE: "Activate this table before starting a dining session.",
+  RESERVATION_NOT_FOUND: "No upcoming reservation was found for this table.",
   INTERNAL_ERROR: "The server ran into an unexpected problem. Please try again.",
 };
 

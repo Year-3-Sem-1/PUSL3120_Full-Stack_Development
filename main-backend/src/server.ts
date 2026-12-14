@@ -18,7 +18,9 @@ try {
     deadline.unref();
     server.close((error) => {
       if (error) process.exitCode = 1;
-      void disconnectDatabase().catch(() => { process.exitCode = 1; });
+      void disconnectDatabase().catch(() => {
+        process.exitCode = 1;
+      });
     });
   };
   process.on('SIGINT', shutdown);

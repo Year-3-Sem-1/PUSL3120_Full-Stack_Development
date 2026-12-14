@@ -7,7 +7,8 @@ const strongCharacters = (value: string) => /[a-z]/.test(value) && /[A-Z]/.test(
 export const emailSchema = z.string().trim().max(254).toLowerCase().pipe(z.email());
 export const nameSchema = z.string().trim().min(1).max(100);
 export const phoneSchema = z.string().trim().min(1).max(30).nullable().optional();
-export const strongPasswordSchema = z.string()
+export const strongPasswordSchema = z
+  .string()
   .min(12, 'Password must be at least 12 characters')
   .refine(validLength, 'Password must not exceed 72 UTF-8 bytes')
   .refine(strongCharacters, 'Password must include upper and lower case letters and a number');

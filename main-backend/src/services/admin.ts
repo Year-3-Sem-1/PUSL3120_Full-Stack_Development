@@ -86,7 +86,9 @@ async function listSessionsForAccount(accountType: AccountType, accountId: strin
     accountId,
     revokedAt: null,
     expiresAt: { $gt: now },
-  }).sort({ createdAt: -1 }).exec();
+  })
+    .sort({ createdAt: -1 })
+    .exec();
 
   return sessions.map((session) => ({
     id: (session.sessionId ?? session._id).toString(),

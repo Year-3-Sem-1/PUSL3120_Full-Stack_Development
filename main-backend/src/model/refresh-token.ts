@@ -4,17 +4,20 @@ import { digest, ref, options } from './fields.js';
 export const accountTypes = ['customer', 'staff'] as const;
 export type AccountType = (typeof accountTypes)[number];
 
-const refreshTokenSchema = new Schema({
-  sessionId: ref('RefreshToken', false),
-  accountType: { type: String, enum: accountTypes, required: true },
-  accountId: { type: Schema.Types.ObjectId, required: true },
-  tokenHash: { ...digest, required: true },
-  expiresAt: { type: Date, required: true },
-  revokedAt: { type: Date, default: null },
-  replacedByTokenHash: { ...digest, default: null },
-  userAgent: { type: String, maxlength: 512, default: null },
-  ipAddress: { type: String, maxlength: 64, default: null },
-}, options);
+const refreshTokenSchema = new Schema(
+  {
+    sessionId: ref('RefreshToken', false),
+    accountType: { type: String, enum: accountTypes, required: true },
+    accountId: { type: Schema.Types.ObjectId, required: true },
+    tokenHash: { ...digest, required: true },
+    expiresAt: { type: Date, required: true },
+    revokedAt: { type: Date, default: null },
+    replacedByTokenHash: { ...digest, default: null },
+    userAgent: { type: String, maxlength: 512, default: null },
+    ipAddress: { type: String, maxlength: 64, default: null },
+  },
+  options,
+);
 
 refreshTokenSchema.set('toJSON', {
   transform(_document, result: Record<string, unknown>) {
