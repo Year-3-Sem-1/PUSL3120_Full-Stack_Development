@@ -61,7 +61,6 @@ import {
   walkInSessionSchema,
 } from '../validators/floors.js';
 import { staffRegistration } from '../validators/auth.js';
-import { updateSettingsSchema } from '../validators/settings.js';
 import {
   createMenuCategorySchema,
   createMenuItemSchema,
