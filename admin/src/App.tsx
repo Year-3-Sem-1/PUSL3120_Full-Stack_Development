@@ -1,10 +1,11 @@
-﻿import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AppShell } from "./components/AppShell.tsx";
 import { AuthProvider } from "./context/AuthContext.tsx";
 import { CustomersPage } from "./pages/CustomersPage.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
+import { LiveFloorsPage } from "./pages/LiveFloorsPage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
 import { MenuPage } from "./pages/MenuPage.tsx";
 import { SessionPage } from "./pages/SessionPage.tsx";
@@ -34,6 +35,7 @@ export function App() {
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/menu" element={<MenuPage />} />
                 <Route path="/admin/menu" element={<Navigate to="/menu" replace />} />
+                <Route path="/live-floors" element={<LiveFloorsPage />} />
                 <Route path="/staff" element={<StaffPage />} />
                 <Route path="/customers" element={<CustomersPage />} />
                 <Route path="/session" element={<SessionPage />} />

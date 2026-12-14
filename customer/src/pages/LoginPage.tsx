@@ -21,6 +21,7 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 interface LoginLocationState {
   registeredEmail?: string;
   justRegistered?: boolean;
+  from?: string;
 }
 
 export function LoginPage() {
@@ -30,6 +31,7 @@ export function LoginPage() {
   const state = location.state as LoginLocationState | null;
   const registeredEmail = typeof state?.registeredEmail === "string" ? state.registeredEmail : "";
   const justRegistered = state?.justRegistered === true;
+  const redirectTo = typeof state?.from === "string" && state.from.startsWith("/") ? state.from : "/";
 
   const [serverError, setServerError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -48,7 +50,7 @@ export function LoginPage() {
   const passwordRegistration = register("password");
 
   if (status === "authenticated" && user) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={redirectTo} replace />;
   }
 
   const handleCapsCheck = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -62,7 +64,7 @@ export function LoginPage() {
       toast.success(`Welcome back, ${firstNameOf(signedIn.name)}.`, {
         description: "Your customer session is now active.",
       });
-      navigate("/", { replace: true });
+      navigate(redirectTo, { replace: true });
     } catch (error) {
       let message = "We could not reach the Restora server. Check your connection and try again.";
       if (error instanceof ApiError) {

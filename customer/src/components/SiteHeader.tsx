@@ -5,8 +5,8 @@ import logoUrl from "../assets/logo.webp";
 import { useAuth } from "../hooks/useAuth.ts";
 
 interface SiteHeaderProps {
-  onOpenReservations: () => void;
-  onOpenOrderHistory: () => void;
+  onOpenReservations?: () => void;
+  onOpenOrderHistory?: () => void;
 }
 
 const NAV_LINKS = [
@@ -115,12 +115,16 @@ export function SiteHeader({
                   <>
                     <button type="button" aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setProfileOpen(false)} />
                     <div className="surface-card shadow-lift animate-fade-up absolute right-0 z-20 mt-2 w-56 rounded-2xl p-2">
-                      <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={() => { closeAll(); onOpenReservations(); }}>
-                        My Reservations
-                      </button>
-                      <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={() => { closeAll(); onOpenOrderHistory(); }}>
-                        Order History
-                      </button>
+                      {onOpenReservations ? (
+                        <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={() => { closeAll(); onOpenReservations(); }}>
+                          My Reservations
+                        </button>
+                      ) : null}
+                      {onOpenOrderHistory ? (
+                        <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={() => { closeAll(); onOpenOrderHistory(); }}>
+                          Order History
+                        </button>
+                      ) : null}
                       <div className="divider my-1" />
                       <button type="button" disabled={signingOut} className="btn btn-ghost btn-sm w-full justify-start" onClick={handleSignOut}>
                         {signingOut ? "Signing out..." : "Sign out"}
@@ -167,12 +171,16 @@ export function SiteHeader({
             ))}
             {user ? (
               <>
-                <button type="button" className="btn btn-ghost btn-block justify-start" onClick={() => { closeAll(); onOpenReservations(); }}>
-                  My Reservations
-                </button>
-                <button type="button" className="btn btn-ghost btn-block justify-start" onClick={() => { closeAll(); onOpenOrderHistory(); }}>
-                  Order History
-                </button>
+                {onOpenReservations ? (
+                  <button type="button" className="btn btn-ghost btn-block justify-start" onClick={() => { closeAll(); onOpenReservations(); }}>
+                    My Reservations
+                  </button>
+                ) : null}
+                {onOpenOrderHistory ? (
+                  <button type="button" className="btn btn-ghost btn-block justify-start" onClick={() => { closeAll(); onOpenOrderHistory(); }}>
+                    Order History
+                  </button>
+                ) : null}
               </>
             ) : null}
           </nav>
