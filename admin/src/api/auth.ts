@@ -2,6 +2,8 @@ import type { AuthSessionResponse, PublicUser } from "../types/auth.ts";
 import { apiRequest, refreshAccessSession, setAccessToken } from "./client.ts";
 
 // The administrator console must sign in through the admin-only endpoint. The
+// access token is returned in the body and the refresh token stays in an
+// HttpOnly cookie scoped to this app's cookie name. Do not touch any auth 
 export async function loginAdmin(email: string, password: string): Promise<AuthSessionResponse> {
   const session = await apiRequest<AuthSessionResponse>("/api/auth/admin/login", {
     method: "POST",

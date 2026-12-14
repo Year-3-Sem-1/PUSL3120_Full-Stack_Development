@@ -1,4 +1,3 @@
-import { Scalar } from '@scalar/express-api-reference';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
