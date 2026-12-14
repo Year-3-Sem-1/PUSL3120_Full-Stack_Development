@@ -250,6 +250,8 @@ export function adminRoutes(config: AppConfig, auth: AuthService) {
     }
     const result = await uploadMenuImage(config, request.file);
     response.status(201).json(result);
+  });
+
   // Live Floors & Tables Monitor
   router.get('/floors', async (_request, response) => {
     const tables = await listAdminFloorTables();
@@ -307,4 +309,4 @@ export function adminRoutes(config: AppConfig, auth: AuthService) {
   });
 
   return router;
-})}
+}
