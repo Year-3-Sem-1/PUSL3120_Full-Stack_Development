@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import logoUrl from "../assets/logo.webp";
 import heroImage from "../assets/Hero Image.jpg";
 import dineInImage from "../assets/dine in image.jpg";
@@ -94,6 +94,7 @@ function StylizedMap({ label }: { label: string }) {
 
 export function HomePage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
 
   const [category, setCategory] = useState<MenuCategoryId | "all">("all");
   const [reservationsOpen, setReservationsOpen] = useState(false);
@@ -148,7 +149,7 @@ export function HomePage() {
                 <Button size="lg" onClick={() => scrollTo("reserve")} className="w-full sm:w-auto">
                   Reserve a Table
                 </Button>
-                <Button size="lg" variant="outline" onClick={() => scrollTo("menu")} className="btn-on-dark-outline w-full sm:w-auto">
+                <Button size="lg" variant="outline" onClick={() => navigate("/menu")} className="btn-on-dark-outline w-full sm:w-auto">
                   Explore Menu
                 </Button>
               </div>
@@ -505,7 +506,7 @@ export function HomePage() {
               className="mt-4"
               onClick={() => {
                 setHistoryOpen(false);
-                scrollTo("menu");
+                navigate("/menu");
               }}
             >
               Browse Menu
