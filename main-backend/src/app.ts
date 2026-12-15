@@ -6,6 +6,7 @@ import type { AppConfig } from './config/env.js';
 import { handleError } from './middleware/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
+import { publicMenuRoutes } from './routes/public-menu.js';
 import { tableRoutes } from './routes/tables.js';
 import { createAuthService } from './services/auth.js';
 
@@ -29,6 +30,7 @@ export function createApp(config: AppConfig) {
     response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
   });
   app.use('/api/auth', authRoutes(config, auth));
+  app.use('/api/menu', publicMenuRoutes());
   app.use('/api/admin', adminRoutes(config, auth));
   app.use('/api/tables', tableRoutes(auth));
   app.use((_request, response) => {
