@@ -1,4 +1,3 @@
-import { Scalar } from '@scalar/express-api-reference';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
@@ -7,6 +6,7 @@ import type { AppConfig } from './config/env.js';
 import { handleError } from './middleware/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
+import { tableRoutes } from './routes/tables.js';
 import { createAuthService } from './services/auth.js';
 
 export function createApp(config: AppConfig) {
@@ -21,14 +21,19 @@ export function createApp(config: AppConfig) {
     next();
   });
   app.use(express.json({ limit: '16kb' }), cookieParser());
-  app.get('/health/live', (_request, response) => { response.json({ status: 'ok' }); });
+  app.get('/health/live', (_request, response) => {
+    response.json({ status: 'ok' });
+  });
   app.get('/health/ready', (_request, response) => {
     const ready = databaseIsReady();
     response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
   });
   app.use('/api/auth', authRoutes(config, auth));
   app.use('/api/admin', adminRoutes(config, auth));
-  app.use((_request, response) => { response.status(404).json({ error: 'NOT_FOUND' }); });
+  app.use('/api/tables', tableRoutes(auth));
+  app.use((_request, response) => {
+    response.status(404).json({ error: 'NOT_FOUND' });
+  });
   app.use(handleError);
   return app;
 }

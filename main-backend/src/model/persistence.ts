@@ -14,8 +14,14 @@ export function requireRule(condition: unknown, code: string): asserts condition
 
 export function localTime(date: Date, timeZone: string) {
   const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    timeZone,
+    weekday: 'short',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
   });
   const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
   return {

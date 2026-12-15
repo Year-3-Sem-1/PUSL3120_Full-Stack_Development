@@ -18,6 +18,8 @@ let accessToken: string | null = null;
 let refreshInFlight: Promise<AuthSessionResponse | null> | null = null;
 let sessionInvalidatedHandler: (() => void) | null = null;
 
+// Browsers share cookies across ports on the same host, so the API keeps a
+// separate refresh cookie per client. This header selects the admin cookie on
 // refresh and logout without exposing any token to JavaScript.
 const clientHeaders = { "X-Restora-Client": "admin" } as const;
 

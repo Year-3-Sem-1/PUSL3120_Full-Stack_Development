@@ -31,7 +31,12 @@ export interface PublicUser {
   role: Role;
 }
 
-function activeSession(accountType: AccountType, accountId: Types.ObjectId | string, sessionId: Types.ObjectId | string, now: Date) {
+function activeSession(
+  accountType: AccountType,
+  accountId: Types.ObjectId | string,
+  sessionId: Types.ObjectId | string,
+  now: Date,
+) {
   return {
     accountType,
     accountId,
@@ -67,10 +72,15 @@ export function publicCustomerUser(
   };
 }
 
-export async function createCustomerAccount(input: { name: string; email: string; phone?: string | null; password: string }) {
+export async function createCustomerAccount(input: {
+  name: string;
+  email: string;
+  phone?: string | null;
+  password: string;
+}) {
   const existingStaff = await User.exists({ email: input.email }).exec();
   if (existingStaff) throw new HttpError(409, 'EMAIL_IN_USE');
- 
+
   const passwordHash = await hashPassword(input.password);
   try {
     const customer = await Customer.create({
@@ -111,22 +121,45 @@ export async function createStaffAccount(
 async function findActiveAccountForLogin(email: string, scope?: AccountType, roles?: readonly StaffRole[]) {
   if (scope === 'staff') {
     const user = await User.findOne({ email, disabledAt: null, ...(roles ? { role: { $in: roles } } : {}) })
-      .select('+passwordHash').exec();
-    return user ? { accountType: 'staff' as const, passwordHash: user.passwordHash, publicUser: publicStaffUser(user), id: user._id } : null;
+      .select('+passwordHash')
+      .exec();
+    return user
+      ? {
+          accountType: 'staff' as const,
+          passwordHash: user.passwordHash,
+          publicUser: publicStaffUser(user),
+          id: user._id,
+        }
+      : null;
   }
   if (scope === 'customer') {
     const customer = await Customer.findOne({ email, disabledAt: null }).select('+passwordHash').exec();
     return customer
-      ? { accountType: 'customer' as const, passwordHash: customer.passwordHash, publicUser: publicCustomerUser(customer), id: customer._id }
+      ? {
+          accountType: 'customer' as const,
+          passwordHash: customer.passwordHash,
+          publicUser: publicCustomerUser(customer),
+          id: customer._id,
+        }
       : null;
   }
   const user = await User.findOne({ email, disabledAt: null }).select('+passwordHash').exec();
   if (user) {
-    return { accountType: 'staff' as const, passwordHash: user.passwordHash, publicUser: publicStaffUser(user), id: user._id };
+    return {
+      accountType: 'staff' as const,
+      passwordHash: user.passwordHash,
+      publicUser: publicStaffUser(user),
+      id: user._id,
+    };
   }
   const customer = await Customer.findOne({ email, disabledAt: null }).select('+passwordHash').exec();
   if (customer) {
-    return { accountType: 'customer' as const, passwordHash: customer.passwordHash, publicUser: publicCustomerUser(customer), id: customer._id };
+    return {
+      accountType: 'customer' as const,
+      passwordHash: customer.passwordHash,
+      publicUser: publicCustomerUser(customer),
+      id: customer._id,
+    };
   }
   return null;
 }
@@ -151,7 +184,11 @@ async function findActiveAccountById(
 export function createAuthService(config: Pick<AppConfig, 'jwtSecret'>) {
   function signAccess(accountId: string, accountType: AccountType, sessionId: string) {
     return jwt.sign({ sid: sessionId, act: accountType }, config.jwtSecret, {
-      algorithm: 'HS256', issuer, audience, subject: accountId, expiresIn: accessLifetimeSeconds,
+      algorithm: 'HS256',
+      issuer,
+      audience,
+      subject: accountId,
+      expiresIn: accessLifetimeSeconds,
     });
   }
 
@@ -159,15 +196,16 @@ export function createAuthService(config: Pick<AppConfig, 'jwtSecret'>) {
     try {
       const claims = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'], issuer, audience });
       if (
-        typeof claims !== 'object'
-        || typeof claims.sub !== 'string'
-        || typeof claims.sid !== 'string'
-        || typeof claims.act !== 'string'
-        || typeof claims.exp !== 'number'
-        || !accountTypes.includes(claims.act as AccountType)
-        || !mongoose.isObjectIdOrHexString(claims.sub)
-        || !mongoose.isObjectIdOrHexString(claims.sid)
-      ) throw authError();
+        typeof claims !== 'object' ||
+        typeof claims.sub !== 'string' ||
+        typeof claims.sid !== 'string' ||
+        typeof claims.act !== 'string' ||
+        typeof claims.exp !== 'number' ||
+        !accountTypes.includes(claims.act as AccountType) ||
+        !mongoose.isObjectIdOrHexString(claims.sub) ||
+        !mongoose.isObjectIdOrHexString(claims.sid)
+      )
+        throw authError();
       return { accountId: claims.sub, accountType: claims.act as AccountType, sessionId: claims.sid };
     } catch {
       throw authError();
@@ -175,7 +213,13 @@ export function createAuthService(config: Pick<AppConfig, 'jwtSecret'>) {
   }
 
   return {
-    async login(email: string, password: string, metadata: SessionMetadata, scope?: AccountType, roles?: readonly StaffRole[]) {
+    async login(
+      email: string,
+      password: string,
+      metadata: SessionMetadata,
+      scope?: AccountType,
+      roles?: readonly StaffRole[],
+    ) {
       const account = await findActiveAccountForLogin(email, scope, roles);
       const valid = await verifyPassword(password, account?.passwordHash);
       if (!account || !valid) throw new HttpError(401, 'INVALID_CREDENTIALS');
@@ -272,7 +316,9 @@ export function createAuthService(config: Pick<AppConfig, 'jwtSecret'>) {
       const tokenHash = hashToken(presented);
       await mongoose.connection.transaction(async (transaction) => {
         const now = new Date();
-        const token = await RefreshToken.findOne({ tokenHash, expiresAt: { $gt: now } }).session(transaction).exec();
+        const token = await RefreshToken.findOne({ tokenHash, expiresAt: { $gt: now } })
+          .session(transaction)
+          .exec();
         if (!token) return;
         await RefreshToken.updateOne(
           activeSession(token.accountType, token.accountId, token.sessionId ?? token._id, now),

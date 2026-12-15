@@ -48,10 +48,9 @@ export const updateMenuCategorySchema = z
     slug: z.string().trim().toLowerCase().min(1).max(80).regex(slugPattern).optional(),
     isActive: z.boolean().optional(),
   })
-  .refine(
-    (data) => data.name !== undefined || data.slug !== undefined || data.isActive !== undefined,
-    { message: 'At least one field must be provided' },
-  );
+  .refine((data) => data.name !== undefined || data.slug !== undefined || data.isActive !== undefined, {
+    message: 'At least one field must be provided',
+  });
 
 export const reorderMenuCategoriesSchema = z.strictObject({
   categoryIds: z.array(z.string().trim().min(1)).min(1).max(200),

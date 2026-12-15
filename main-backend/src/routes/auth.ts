@@ -25,7 +25,7 @@ const clientIds = new Set<string>(Object.keys(cookieNames));
 const clientHeader = 'x-restora-client';
 const resolveClient = (request: Request): ClientId => {
   const value = request.get(clientHeader)?.trim().toLowerCase();
-  return value && clientIds.has(value) ? value as ClientId : 'default';
+  return value && clientIds.has(value) ? (value as ClientId) : 'default';
 };
 // Refresh must return the same role the login endpoint accepts. The client also
 // checks this, but enforcing it here means a cookie copied between clients is
@@ -61,25 +61,33 @@ export function authRoutes(config: AppConfig, auth: AuthService) {
     next();
   };
   const throttle = rateLimit({
-    windowMs: 15 * 60_000, limit: 25, standardHeaders: 'draft-8', legacyHeaders: false,
+    windowMs: 15 * 60_000,
+    limit: 25,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
     message: { error: 'TOO_MANY_REQUESTS' },
   });
   // Refresh and logout are cheap to send but each refresh rotates a token in a
   // transaction. A separate, higher limit stops unauthenticated database churn
   // without interfering with normal tab or polling behaviour.
   const sessionThrottle = rateLimit({
-    windowMs: 15 * 60_000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false,
+    windowMs: 15 * 60_000,
+    limit: 120,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
     message: { error: 'TOO_MANY_REQUESTS' },
   });
   // Each client calls the endpoint for its own role so a kitchen account cannot
   // sign in through the admin endpoint and vice versa. A wrong role returns the
   // same 401 as a wrong password so the response does not reveal the account.
-  const login = (client: ClientId, scope?: AccountType, roles?: readonly StaffRole[]): RequestHandler => async (request, response) => {
-    const { email, password } = credentials.parse(request.body);
-    const session = await auth.login(email, password, sessionMetadata(request), scope, roles);
-    response.cookie(cookieNames[client], session.refreshToken, { ...cookie, expires: session.expiresAt });
-    response.json({ user: session.user, accessToken: session.accessToken });
-  };
+  const login =
+    (client: ClientId, scope?: AccountType, roles?: readonly StaffRole[]): RequestHandler =>
+    async (request, response) => {
+      const { email, password } = credentials.parse(request.body);
+      const session = await auth.login(email, password, sessionMetadata(request), scope, roles);
+      response.cookie(cookieNames[client], session.refreshToken, { ...cookie, expires: session.expiresAt });
+      response.json({ user: session.user, accessToken: session.accessToken });
+    };
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store');
     next();
