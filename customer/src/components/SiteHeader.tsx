@@ -62,6 +62,10 @@ export function SiteHeader({
 
   const goTo = (id: string) => {
     closeAll();
+    if (id === "menu") {
+      navigate("/menu");
+      return;
+    }
     if (id === "home") window.scrollTo({ top: 0, behavior: "smooth" });
     else document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   };
