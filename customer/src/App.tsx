@@ -3,16 +3,19 @@ import { Toaster } from "sonner";
 import { AuthProvider } from "./context/AuthContext.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
-import { MenuPage } from "./pages/MenuPage.tsx";
 import { SignupPage } from "./pages/SignupPage.tsx";
 
 export function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/menu" element={<MenuPage />} />
-        <Route path="/*" element={<CustomerRoutes />} />
-      </Routes>
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
       <Toaster
         position="top-right"
         theme="light"
@@ -38,19 +41,6 @@ export function App() {
           },
         }}
       />
-    </BrowserRouter>
-  );
-}
-
-function CustomerRoutes() {
-  return (
-    <AuthProvider>
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
     </AuthProvider>
   );
 }
