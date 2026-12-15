@@ -14,7 +14,9 @@ export function publicMenuRoutes() {
   router.get('/items', async (request, response) => {
     const query = listMenuItemsQuerySchema.parse(request.query);
     const [categories, result] = await Promise.all([listMenuCategories(), listMenuItems(query)]);
-    const activeCategoryIds = new Set(categories.filter((category) => category.isActive).map((category) => category.id));
+    const activeCategoryIds = new Set(
+      categories.filter((category) => category.isActive).map((category) => category.id),
+    );
     const items = result.items.filter((item) => activeCategoryIds.has(item.categoryId));
     response.json({ ...result, items });
   });
