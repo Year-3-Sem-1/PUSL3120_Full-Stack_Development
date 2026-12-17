@@ -7,6 +7,7 @@ import { handleError } from './middleware/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { publicMenuRoutes } from './routes/public-menu.js';
+import { tableDisplayRoutes } from './routes/table-display.js';
 import { tableRoutes } from './routes/tables.js';
 import { createAuthService } from './services/auth.js';
 
@@ -33,6 +34,7 @@ export function createApp(config: AppConfig) {
   app.use('/api/menu', publicMenuRoutes());
   app.use('/api/admin', adminRoutes(config, auth));
   app.use('/api/tables', tableRoutes(auth));
+  app.use('/api/table-display', tableDisplayRoutes(auth));
   app.use((_request, response) => {
     response.status(404).json({ error: 'NOT_FOUND' });
   });

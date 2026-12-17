@@ -19,6 +19,7 @@ vi.mock("../../api/floors.ts", () => ({
   releaseTableReservation: vi.fn(),
   updateTableSplitMode: vi.fn(),
   forceCloseTableSession: vi.fn(),
+  unpairTableScreen: vi.fn(),
 }));
 
 vi.mock("qrcode", () => ({
@@ -338,5 +339,27 @@ describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)",
     const destinationLink = within(qrDialog).getByRole("link", { name: /Open QR Destination/i });
     expect(destinationLink).toHaveAttribute("href", "http://localhost:5175/t/restora-w-01");
     expect(within(qrDialog).getByAltText(/Scannable QR code for Table W-01/i)).toBeInTheDocument();
+  });
+  it("FE-08: unpairs a paired table screen after confirmation", async () => {
+    const user = userEvent.setup();
+    const now = new Date().toISOString();
+    const pairedTable: FloorTable = {
+      ...sampleTables[0],
+      displayDevice: { pairedAt: now, lastSeenAt: now },
+    };
+    vi.mocked(floorsApi.listFloorTables).mockResolvedValue([pairedTable, ...sampleTables.slice(1)]);
+    vi.mocked(floorsApi.unpairTableScreen).mockResolvedValue({ ...pairedTable, displayDevice: null });
+
+    renderPage();
+    const card = await screen.findByRole("button", { name: /Inspect table W-01/i });
+    expect(within(card).getByText(/Screen online/i)).toBeInTheDocument();
+
+    await user.click(within(card).getByRole("button", { name: /Unpair screen/i }));
+    const confirmDialog = await screen.findByRole("dialog", { name: /Unpair the screen on Table W-01\?/i });
+    await user.click(within(confirmDialog).getByRole("button", { name: /Unpair Screen/i }));
+
+    await waitFor(() =>
+      expect(floorsApi.unpairTableScreen).toHaveBeenCalledWith("table-w-01", expect.anything()),
+    );
   });
 });

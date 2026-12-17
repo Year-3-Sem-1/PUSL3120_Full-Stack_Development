@@ -83,6 +83,8 @@ export interface AdminFloorTableView {
     time: string;
     joinPin: string;
   } | null;
+  /** The paired table-display tablet, or null if none is paired. */
+  displayDevice: { pairedAt: Date; lastSeenAt: Date } | null;
 }
 
 async function hydrateAdminTables(tables: TableDoc[]): Promise<AdminFloorTableView[]> {
@@ -202,6 +204,9 @@ async function hydrateAdminTables(tables: TableDoc[]): Promise<AdminFloorTableVi
       status,
       session,
       upcomingReservation,
+      displayDevice: table.displayDevice
+        ? { pairedAt: table.displayDevice.pairedAt, lastSeenAt: table.displayDevice.lastSeenAt }
+        : null,
     };
   });
 }

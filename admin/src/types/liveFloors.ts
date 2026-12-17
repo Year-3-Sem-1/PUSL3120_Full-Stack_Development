@@ -50,7 +50,17 @@ export interface FloorTable {
   status: TableStatus;
   session: ActiveSession | null;
   upcomingReservation: UpcomingReservation | null;
+  /** The table-display tablet paired to this table, or null if none. */
+  displayDevice?: TableScreen | null;
 }
+
+/** ISO timestamps from the API. */
+export interface TableScreen {
+  pairedAt: string;
+  lastSeenAt: string;
+}
+
+export type TableScreenStatus = "online" | "offline" | "none";
 
 export interface FloorNotification {
   id: string;
