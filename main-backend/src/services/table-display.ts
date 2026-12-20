@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import { DiningTable, type TableType } from '../model/dining.js';
 import { HttpError } from '../utils/http-error.js';
+import { ensureQrToken } from './table-qr.js';
 
 // Device tokens use the same shape as refresh tokens: 32 random bytes, base64url.
 const deviceTokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -12,7 +13,7 @@ const lastSeenWriteIntervalMs = 30_000;
 const newDeviceToken = () => randomBytes(32).toString('base64url');
 const hashDeviceToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-export type TableDisplayState = 'inactive' | 'occupied' | 'available';
+export type TableDisplayState = 'inactive' | 'occupied' | 'cleaning' | 'available';
 
 export interface DeviceTable {
   id: string;
@@ -22,6 +23,8 @@ export interface DeviceTable {
   capacity: number;
   isActive: boolean;
   state: TableDisplayState;
+  qrToken: string | null;
+  cleaningUntil: Date | null;
 }
 
 type TableDocument = {
@@ -32,15 +35,18 @@ type TableDocument = {
   capacity: number;
   isActive?: boolean | null;
   activeVisitId?: mongoose.Types.ObjectId | null;
+  qrToken?: string | null;
+  cleaningUntil?: Date | null;
 };
 
-function tableState(table: TableDocument): TableDisplayState {
+function tableState(table: TableDocument, now = new Date()): TableDisplayState {
   if (!table.isActive) return 'inactive';
   if (table.activeVisitId) return 'occupied';
+  if (table.cleaningUntil && table.cleaningUntil > now) return 'cleaning';
   return 'available';
 }
 
-function deviceTable(table: TableDocument): DeviceTable {
+function deviceTable(table: TableDocument, now = new Date()): DeviceTable {
   return {
     id: table._id.toString(),
     label: table.label,
@@ -48,7 +54,9 @@ function deviceTable(table: TableDocument): DeviceTable {
     tableType: table.tableType,
     capacity: table.capacity,
     isActive: Boolean(table.isActive),
-    state: tableState(table),
+    state: tableState(table, now),
+    qrToken: table.qrToken ?? null,
+    cleaningUntil: table.cleaningUntil ?? null,
   };
 }
 
@@ -131,8 +139,9 @@ export async function findTableByDeviceToken(presented: unknown) {
     ).exec();
   }
 
+  const qrToken = await ensureQrToken(table, now);
   return {
-    table: deviceTable(table),
+    table: { ...deviceTable(table, now), qrToken },
     pairedAt: table.displayDevice.pairedAt,
   };
 }

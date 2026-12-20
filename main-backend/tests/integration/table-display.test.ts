@@ -7,6 +7,7 @@ import { connectDatabase, disconnectDatabase } from '../../src/config/database.j
 import { loadConfig } from '../../src/config/env.js';
 import { Customer, DiningTable, RefreshToken, User } from '../../src/model/index.js';
 import { hashPassword } from '../../src/utils/password.js';
+import { ensureQrToken } from '../../src/services/table-qr.js';
 
 const config = loadConfig();
 const databaseName = `rs_td_${process.pid}_${Date.now()}`;
@@ -251,5 +252,90 @@ describe('qr staff session', () => {
 
     await request(app).post('/api/auth/logout').set('Cookie', cookie).set('X-Restora-Client', 'qr').expect(204);
     await request(app).post('/api/auth/refresh').set('Cookie', cookie).set('X-Restora-Client', 'qr').expect(401);
+  });
+});
+
+describe('table QR tokens', () => {
+  // Creates a table and pairs a device to it, returning both.
+  async function pairedTable(overrides: Record<string, unknown> = {}) {
+    const table = await createTable(overrides);
+    const { body } = await pair(await staffToken(), { tableId: table.id }).expect(201);
+    return { table, deviceToken: body.deviceToken as string };
+  }
+
+  it('issues a QR token on the first device check and keeps it on later checks', async () => {
+    const { table, deviceToken } = await pairedTable();
+
+    const first = await deviceMe(deviceToken).expect(200);
+    expect(first.body.table).toMatchObject({ state: 'available', cleaningUntil: null });
+    expect(first.body.table.qrToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const second = await deviceMe(deviceToken).expect(200);
+    expect(second.body.table.qrToken).toBe(first.body.table.qrToken);
+
+    const stored = await DiningTable.findById(table.id).lean().exec();
+    expect(stored?.qrToken).toBe(first.body.table.qrToken);
+    expect(stored?.qrTokenIssuedAt).toBeInstanceOf(Date);
+  });
+
+  it('shows the cleaning state and no QR while the table is being cleaned', async () => {
+    const cleaningUntil = new Date(Date.now() + 10 * 60_000);
+    const { deviceToken } = await pairedTable({ cleaningUntil });
+
+    const { body } = await deviceMe(deviceToken).expect(200);
+    expect(body.table).toMatchObject({
+      state: 'cleaning',
+      qrToken: null,
+      cleaningUntil: cleaningUntil.toISOString(),
+    });
+  });
+
+  it('issues a new, different token once cleaning has finished', async () => {
+    const { table, deviceToken } = await pairedTable();
+    const oldToken = (await deviceMe(deviceToken).expect(200)).body.table.qrToken;
+
+    // Simulate a session that ended and whose cleaning time has just passed.
+    await DiningTable.updateOne(
+      { _id: table._id },
+      { $set: { qrToken: null, cleaningUntil: new Date(Date.now() - 1_000) } },
+    ).exec();
+
+    const { body } = await deviceMe(deviceToken).expect(200);
+    expect(body.table.state).toBe('available');
+    expect(body.table.qrToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(body.table.qrToken).not.toBe(oldToken);
+
+    const stored = await DiningTable.findById(table.id).lean().exec();
+    expect(stored?.cleaningUntil).toBeNull();
+  });
+
+  it('keeps the same QR token while a session is in progress', async () => {
+    const { table, deviceToken } = await pairedTable();
+    const token = (await deviceMe(deviceToken).expect(200)).body.table.qrToken;
+
+    await DiningTable.updateOne({ _id: table._id }, { $set: { activeVisitId: new mongoose.Types.ObjectId() } }).exec();
+
+    const { body } = await deviceMe(deviceToken).expect(200);
+    expect(body.table).toMatchObject({ state: 'occupied', qrToken: token });
+  });
+
+  it('does not issue a QR token for a table that is out of service', async () => {
+    const { table, deviceToken } = await pairedTable();
+    await DiningTable.updateOne({ _id: table._id }, { $set: { isActive: false } }).exec();
+
+    const { body } = await deviceMe(deviceToken).expect(200);
+    expect(body.table).toMatchObject({ state: 'inactive', qrToken: null });
+  });
+
+  it('issues exactly one token when two requests race for the same table', async () => {
+    const table = await createTable();
+
+    // Both calls start before either finishes, like two simultaneous requests.
+    const [first, second] = await Promise.all([ensureQrToken(table), ensureQrToken(table)]);
+
+    expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(second).toBe(first);
+    const stored = await DiningTable.findById(table.id).lean().exec();
+    expect(stored?.qrToken).toBe(first);
   });
 });

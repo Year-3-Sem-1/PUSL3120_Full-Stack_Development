@@ -3,9 +3,12 @@ import { Navigate, useNavigate } from "react-router-dom";
 import logo from "../assets/logo.webp";
 import { ApiError, type DeviceTable, getDeviceStatus } from "../lib/api.ts";
 import { clearDevice, loadDevice } from "../lib/device-storage.ts";
+import { QRCodeSVG } from "qrcode.react";
+import { tableQrLink } from "../lib/customer-link.ts";
 
 const pollIntervalMs = 5_000;
 const staffHoldMs = 1_500;
+const qrShowMs = 60_000;
 
 const tableTypeLabel = { "walk-in": "Dine-in", reservable: "Reservation" } as const;
 
@@ -90,21 +93,103 @@ function StateMessage({ table }: { table: DeviceTable | null }) {
   switch (table.state) {
     case "inactive":
       return <p className="text-2xl font-medium text-white/80">Not in service</p>;
+    case "cleaning":
+      return <CleaningMessage until={table.cleaningUntil} />;
     case "occupied":
-      return <p className="text-2xl font-medium text-white/80">Enjoy your meal</p>;
+      return <OccupiedMessage qrToken={table.qrToken} />;
     case "available":
       return (
         <div className="flex flex-col items-center gap-4">
-          {/* The table QR code is rendered here once the QR token lifecycle is built. */}
-          <div className="flex h-56 w-56 items-center justify-center rounded-3xl border-2 border-dashed border-white/30 p-6 text-sm text-white/60">
-            QR code will appear here
-          </div>
+          {table.qrToken ? (
+            <TableQr qrToken={table.qrToken} />
+          ) : (
+            <p className="text-xl text-white/70">Preparing QR code…</p>
+          )}
           <p className="text-2xl font-medium">
             {table.tableType === "reservable" ? "Scan to check in" : "Scan to order"}
           </p>
         </div>
       );
   }
+}
+
+// QR codes need dark modules on a light background with a quiet margin to
+// scan reliably, so the code sits on a white card on the navy screen.
+function TableQr({ qrToken }: { qrToken: string }) {
+  return (
+    <div className="rounded-3xl bg-white p-5">
+      <QRCodeSVG value={tableQrLink(qrToken)} size={224} level="M" />
+    </div>
+  );
+}
+
+// During a session the QR is hidden so passers-by don't scan it. Guests can
+// show it for a minute at a time, as often as they like, so friends can join.
+function OccupiedMessage({ qrToken }: { qrToken: string | null }) {
+  const [showQr, setShowQr] = useState(false);
+
+  useEffect(() => {
+    if (!showQr) return;
+    const timer = window.setTimeout(() => setShowQr(false), qrShowMs);
+    return () => window.clearTimeout(timer);
+  }, [showQr]);
+
+  if (showQr && qrToken) {
+    return (
+      <div className="flex flex-col items-center gap-4">
+        <TableQr qrToken={qrToken} />
+        <p className="text-2xl font-medium">Scan to join</p>
+        <button
+          type="button"
+          onClick={() => setShowQr(false)}
+          className="rounded-full px-5 py-2 text-white/70 hover:text-white"
+        >
+          Hide QR
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-6">
+      <p className="text-2xl font-medium text-white/80">Enjoy your meal</p>
+      {qrToken && (
+        <button
+          type="button"
+          onClick={() => setShowQr(true)}
+          className="rounded-full bg-brand px-6 py-3 text-lg font-semibold text-ink"
+        >
+          Show QR
+        </button>
+      )}
+    </div>
+  );
+}
+
+function CleaningMessage({ until }: { until: string | null }) {
+  const now = useNow(1_000);
+  const secondsLeft = until ? Math.max(0, Math.ceil((new Date(until).getTime() - now) / 1000)) : 0;
+  const minutes = Math.floor(secondsLeft / 60);
+  const seconds = String(secondsLeft % 60).padStart(2, "0");
+
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <p className="text-2xl font-medium text-white/80">Being prepared</p>
+      <p className="text-5xl font-bold text-brand tabular-nums">
+        {minutes}:{seconds}
+      </p>
+    </div>
+  );
+}
+
+// The current time, refreshed every `intervalMs`, so a countdown re-renders.
+function useNow(intervalMs: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [intervalMs]);
+  return now;
 }
 
 // Guests should not open the setup screen by accident, so staff press and hold.

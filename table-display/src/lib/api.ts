@@ -6,7 +6,7 @@
 //    only credential the tablet keeps afterwards.
 
 export type TableType = "walk-in" | "reservable";
-export type TableState = "inactive" | "occupied" | "available";
+export type TableState = "inactive" | "occupied" | "cleaning" | "available";
 
 export interface StaffUser {
   id: string;
@@ -32,6 +32,8 @@ export interface DeviceTable {
   capacity: number;
   isActive: boolean;
   state: TableState;
+  qrToken: string | null;
+  cleaningUntil: string | null;
 }
 
 export class ApiError extends Error {

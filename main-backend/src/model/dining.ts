@@ -32,6 +32,9 @@ const diningTableSchema = new Schema(
     qrCodeSlug: { type: String, trim: true, lowercase: true, maxlength: 64, required: true },
     activeVisitId: { ...ref('TableVisit', false), default: null },
     isActive: { type: Boolean, default: true },
+    qrToken: { type: String, match: /^[A-Za-z0-9_-]{43}$/, default: null },
+    qrTokenIssuedAt: { type: Date, default: null },
+    cleaningUntil: { type: Date, default: null },
     // null = no device paired. Pairing replaces the whole object, so the
     // previous device's token stops working at once (one device per table).
     displayDevice: { type: displayDeviceSchema, default: null },
@@ -48,6 +51,8 @@ diningTableSchema.index(
   { 'displayDevice.tokenHash': 1 },
   { unique: true, partialFilterExpression: { 'displayDevice.tokenHash': { $type: 'string' } } },
 );
+
+diningTableSchema.index({ qrToken: 1 }, { unique: true, partialFilterExpression: { qrToken: { $type: 'string' } } });
 
 const tableVisitSchema = new Schema(
   {
