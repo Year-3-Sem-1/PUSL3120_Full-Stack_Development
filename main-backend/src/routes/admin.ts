@@ -30,12 +30,14 @@ import {
   updateMenuItem,
 } from '../services/menu.js';
 import { getRestaurantSettings, updateRestaurantSettings } from '../services/settings.js';
+import { unpairTableDevice } from '../services/table-display.js';
 import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, uploadMenuImage } from '../services/storage.js';
 import { HttpError } from '../utils/http-error.js';
 import {
   createAdminTable,
   deleteAdminTable,
   forceCloseAdminSession,
+  getAdminFloorTableById,
   listAdminFloorTables,
   releaseAdminReservation,
   seatAdminReservation,
@@ -302,6 +304,12 @@ export function adminRoutes(config: AppConfig, auth: AuthService) {
   router.post('/tables/:id/force-close', async (request, response) => {
     const table = await forceCloseAdminSession(request.params.id);
     response.json({ table });
+  });
+
+  // Unpairs the table-display tablet; its device token stops working at once.
+  router.delete('/tables/:id/device', async (request, response) => {
+    await unpairTableDevice(request.params.id);
+    response.json({ table: await getAdminFloorTableById(request.params.id) });
   });
 
   return router;

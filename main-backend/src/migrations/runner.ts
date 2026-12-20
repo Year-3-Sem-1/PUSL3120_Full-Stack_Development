@@ -4,11 +4,19 @@ import { isDuplicateKey } from '../utils/http-error.js';
 import { initializeSchema } from './001-initialize-schema.js';
 import { backfillRefreshSessionIds } from './002-backfill-refresh-session-ids.js';
 import { splitCustomersAndStaff } from './003-split-customers-and-staff.js';
+import { tableDisplayDevices } from './004-table-display-devices.js';
+import { tableQrTokens } from './005-table-qr-tokens.js';
 
 type Database = NonNullable<Connection['db']>;
 type MigrationRecord = { _id: string; appliedAt?: Date; startedAt?: Date; owner?: string };
 
-const migrations = [initializeSchema, backfillRefreshSessionIds, splitCustomersAndStaff];
+const migrations = [
+  initializeSchema,
+  backfillRefreshSessionIds,
+  splitCustomersAndStaff,
+  tableDisplayDevices,
+  tableQrTokens,
+];
 const lockId = 'migration-lock';
 
 function ledgerFor(database: Database) {

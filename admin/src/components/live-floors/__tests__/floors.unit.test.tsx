@@ -5,7 +5,9 @@ import type { ActiveSession, FloorTable } from "../../../types/liveFloors.ts";
 import { TableCard } from "../TableCard.tsx";
 import { TableFormModal } from "../TableFormModal.tsx";
 import {
+  SCREEN_OFFLINE_AFTER_MS,
   formatLkr,
+  getScreenStatus,
   getSessionRemainingLkr,
   getSessionTotalLkr,
 } from "../statusConfig.ts";
@@ -106,5 +108,58 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
 
     expect(await screen.findByText(/Table "R-01" already exists\./i)).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+  it("FE-U04: getScreenStatus reports online, offline and no screen from the last check-in", () => {
+    const now = Date.parse("2026-12-17T10:00:00.000Z");
+    const paired = (lastSeenAt: string) => ({
+      ...mockTable,
+      displayDevice: { pairedAt: "2026-12-17T09:00:00.000Z", lastSeenAt },
+    });
+
+    expect(getScreenStatus({ ...mockTable, displayDevice: null }, now)).toBe("none");
+    expect(getScreenStatus(mockTable, now)).toBe("none");
+    expect(getScreenStatus(paired("2026-12-17T09:59:40.000Z"), now)).toBe("online");
+    expect(
+      getScreenStatus(paired(new Date(now - SCREEN_OFFLINE_AFTER_MS - 1).toISOString()), now),
+    ).toBe("offline");
+  });
+
+  it("FE-U05: TableCard shows the screen status and only offers Unpair when a screen is paired", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const onUnpairScreen = vi.fn();
+    const pairedTable: FloorTable = {
+      ...mockTable,
+      displayDevice: { pairedAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() },
+    };
+
+    const { rerender } = render(
+      <TableCard
+        table={{ ...mockTable, displayDevice: null }}
+        selected={false}
+        onSelect={onSelect}
+        onViewQr={vi.fn()}
+        onEdit={vi.fn()}
+        onUnpairScreen={onUnpairScreen}
+      />,
+    );
+    expect(screen.getByText(/No screen/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Unpair screen/i })).not.toBeInTheDocument();
+
+    rerender(
+      <TableCard
+        table={pairedTable}
+        selected={false}
+        onSelect={onSelect}
+        onViewQr={vi.fn()}
+        onEdit={vi.fn()}
+        onUnpairScreen={onUnpairScreen}
+      />,
+    );
+    expect(screen.getByText(/Screen online/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Unpair screen/i }));
+    expect(onUnpairScreen).toHaveBeenCalledWith(pairedTable);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

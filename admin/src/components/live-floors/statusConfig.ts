@@ -1,4 +1,11 @@
-import type { ActiveSession, HallType, SplitMode, TableStatus } from "../../types/liveFloors.ts";
+import type {
+  ActiveSession,
+  FloorTable,
+  HallType,
+  SplitMode,
+  TableScreenStatus,
+  TableStatus,
+} from "../../types/liveFloors.ts";
 
 export interface TableStatusStyle {
   label: string;
@@ -86,3 +93,19 @@ export function getSessionRemainingLkr(session: ActiveSession | null): number {
   if (!session) return 0;
   return Math.max(0, getSessionTotalLkr(session) - session.paidLkr);
 }
+
+// A paired tablet checks in every 5 seconds, and the API records it at most
+// every 30 seconds, so no record for over a minute means the screen is off.
+export const SCREEN_OFFLINE_AFTER_MS = 75_000;
+
+export function getScreenStatus(table: FloorTable, now: number = Date.now()): TableScreenStatus {
+  if (!table.displayDevice) return "none";
+  const lastSeen = Date.parse(table.displayDevice.lastSeenAt);
+  return Number.isFinite(lastSeen) && now - lastSeen <= SCREEN_OFFLINE_AFTER_MS ? "online" : "offline";
+}
+
+export const SCREEN_STATUS_CONFIG: Record<TableScreenStatus, { label: string; badgeClass: string }> = {
+  online: { label: "Screen online", badgeClass: "badge-success" },
+  offline: { label: "Screen offline", badgeClass: "badge-warning" },
+  none: { label: "No screen", badgeClass: "badge-outline" },
+};

@@ -1,9 +1,11 @@
 import type { FloorTable } from "../../types/liveFloors.ts";
 import { cn } from "../../utils/cn.ts";
-import { EditIcon, QrCodeIcon, UserIcon, UsersIcon } from "./FloorIcons.tsx";
+import { EditIcon, QrCodeIcon, TabletIcon, UserIcon, UsersIcon } from "./FloorIcons.tsx";
 import {
+  SCREEN_STATUS_CONFIG,
   TABLE_STATUS_CONFIG,
   formatLkr,
+  getScreenStatus,
   getSessionRemainingLkr,
   getSessionTotalLkr,
 } from "./statusConfig.ts";
@@ -14,10 +16,13 @@ interface TableCardProps {
   onSelect: (table: FloorTable) => void;
   onViewQr: (table: FloorTable) => void;
   onEdit: (table: FloorTable) => void;
+  onUnpairScreen?: (table: FloorTable) => void;
 }
 
-export function TableCard({ table, selected, onSelect, onViewQr, onEdit }: TableCardProps) {
+export function TableCard({ table, selected, onSelect, onViewQr, onEdit, onUnpairScreen }: TableCardProps) {
   const statusStyle = TABLE_STATUS_CONFIG[table.status];
+  const screenStatus = getScreenStatus(table);
+  const screenStyle = SCREEN_STATUS_CONFIG[screenStatus];
   const sessionTotal = getSessionTotalLkr(table.session);
   const remainingTotal = getSessionRemainingLkr(table.session);
   const isInactive = table.status === "inactive";
@@ -65,6 +70,19 @@ export function TableCard({ table, selected, onSelect, onViewQr, onEdit }: Table
                 {table.session
                   ? `${table.session.groupMembers.length}/${table.capacity} Pax`
                   : `${table.capacity} Pax`}
+              </span>
+            </p>
+            <p className="mt-1.5">
+              <span
+                className={cn("badge gap-1 text-[0.6rem]", screenStyle.badgeClass)}
+                title={
+                  table.displayDevice
+                    ? `Table screen paired ${new Date(table.displayDevice.pairedAt).toLocaleString()}, last seen ${new Date(table.displayDevice.lastSeenAt).toLocaleString()}`
+                    : "No table screen is paired to this table"
+                }
+              >
+                <TabletIcon className="h-3 w-3" />
+                {screenStyle.label}
               </span>
             </p>
           </div>
@@ -146,6 +164,20 @@ export function TableCard({ table, selected, onSelect, onViewQr, onEdit }: Table
           <span>Edit Table</span>
         </button>
       </div>
+
+      {table.displayDevice && onUnpairScreen ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onUnpairScreen(table);
+          }}
+          className="btn btn-ghost btn-sm mt-2 w-full justify-center gap-1.5"
+        >
+          <TabletIcon className="h-3.5 w-3.5" />
+          <span>Unpair screen</span>
+        </button>
+      ) : null}
     </article>
   );
 }
