@@ -1,34 +1,33 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as adminApi from "../../api/admin.ts";
-import type { CustomerAccount } from "../../types/admin.ts";
-import { renderWithProviders } from "../test-utils.tsx";
-import { CustomersPage } from "../../pages/CustomersPage.tsx";
+import * as adminApi from "../../../api/admin.ts";
+import type { CustomerAccount } from "../../../types/admin.ts";
+import { renderWithProviders } from "../../test-utils.tsx";
+import { CustomersPage } from "../../../pages/CustomersPage.tsx";
 
-vi.mock("sonner", () => ({
+jest.mock("sonner", () => ({
   toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    warning: vi.fn(),
+    success: jest.fn(),
+    error: jest.fn(),
+    info: jest.fn(),
+    warning: jest.fn(),
   },
 }));
 
-vi.mock("../../api/admin.ts", () => ({
-  listStaff: vi.fn(),
-  createStaff: vi.fn(),
-  updateStaff: vi.fn(),
-  disableStaff: vi.fn(),
-  enableStaff: vi.fn(),
-  listStaffSessions: vi.fn(),
-  revokeStaffSessions: vi.fn(),
-  listCustomers: vi.fn(),
-  updateCustomer: vi.fn(),
-  disableCustomer: vi.fn(),
-  enableCustomer: vi.fn(),
-  listCustomerSessions: vi.fn(),
-  revokeCustomerSessions: vi.fn(),
+jest.mock("../../../api/admin.ts", () => ({
+  listStaff: jest.fn(),
+  createStaff: jest.fn(),
+  updateStaff: jest.fn(),
+  disableStaff: jest.fn(),
+  enableStaff: jest.fn(),
+  listStaffSessions: jest.fn(),
+  revokeStaffSessions: jest.fn(),
+  listCustomers: jest.fn(),
+  updateCustomer: jest.fn(),
+  disableCustomer: jest.fn(),
+  enableCustomer: jest.fn(),
+  listCustomerSessions: jest.fn(),
+  revokeCustomerSessions: jest.fn(),
 }));
 
 const activeCustomer: CustomerAccount = {
@@ -77,8 +76,8 @@ async function openEditDialog(user: ReturnType<typeof userEvent.setup>) {
 
 describe("CustomersPage directory states", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(adminApi.listCustomers).mockResolvedValue(customersPage);
+    jest.clearAllMocks();
+    jest.mocked(adminApi.listCustomers).mockResolvedValue(customersPage);
   });
 
   it("renders customer no-show counts and account statuses", async () => {
@@ -119,8 +118,8 @@ describe("CustomersPage directory states", () => {
 
 describe("CustomersPage edit form validation", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(adminApi.listCustomers).mockResolvedValue(customersPage);
+    jest.clearAllMocks();
+    jest.mocked(adminApi.listCustomers).mockResolvedValue(customersPage);
   });
 
   it("rejects a negative no-show count", async () => {
@@ -185,13 +184,13 @@ describe("CustomersPage edit form validation", () => {
 
 describe("CustomersPage account actions", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(adminApi.listCustomers).mockResolvedValue(customersPage);
+    jest.clearAllMocks();
+    jest.mocked(adminApi.listCustomers).mockResolvedValue(customersPage);
   });
 
   it("saves an edited customer profile with a numeric no-show count", async () => {
     const user = userEvent.setup();
-    vi.mocked(adminApi.updateCustomer).mockResolvedValue({ ...activeCustomer, noShowCount: 0 });
+    jest.mocked(adminApi.updateCustomer).mockResolvedValue({ ...activeCustomer, noShowCount: 0 });
     renderCustomersPage();
     await screen.findByText("Carol Customer");
     const dialog = await openEditDialog(user);
@@ -216,7 +215,7 @@ describe("CustomersPage account actions", () => {
 
   it("confirms before disabling an active customer", async () => {
     const user = userEvent.setup();
-    vi.mocked(adminApi.disableCustomer).mockResolvedValue({
+    jest.mocked(adminApi.disableCustomer).mockResolvedValue({
       ...activeCustomer,
       disabledAt: "2026-03-01T10:00:00.000Z",
     });
@@ -238,7 +237,7 @@ describe("CustomersPage account actions", () => {
 
   it("confirms before re-enabling a disabled customer", async () => {
     const user = userEvent.setup();
-    vi.mocked(adminApi.enableCustomer).mockResolvedValue({ ...disabledCustomer, disabledAt: null });
+    jest.mocked(adminApi.enableCustomer).mockResolvedValue({ ...disabledCustomer, disabledAt: null });
     renderCustomersPage();
     await screen.findByText("Dormant Dan");
 

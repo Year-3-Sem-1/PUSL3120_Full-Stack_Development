@@ -1,18 +1,17 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../../api/client.ts";
-import type { AuthContextValue } from "../../context/auth-context.ts";
-import { adminUser, kitchenUser, renderWithProviders } from "../test-utils.tsx";
-import { LoginPage } from "../../pages/LoginPage.tsx";
+import { ApiError } from "../../../api/client.ts";
+import type { AuthContextValue } from "../../../context/auth-context.ts";
+import { adminUser, kitchenUser, renderWithProviders } from "../../test-utils.tsx";
+import { LoginPage } from "../../../pages/LoginPage.tsx";
 
-vi.mock("sonner", () => ({
+jest.mock("sonner", () => ({
   toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    warning: vi.fn(),
+    success: jest.fn(),
+    error: jest.fn(),
+    info: jest.fn(),
+    warning: jest.fn(),
   },
 }));
 
@@ -42,7 +41,7 @@ async function submitCredentials(user: ReturnType<typeof userEvent.setup>, email
 
 describe("LoginPage form validation", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    jest.clearAllMocks();
   });
 
   it("shows required-field messages when the empty form is submitted", async () => {
@@ -83,7 +82,7 @@ describe("LoginPage form validation", () => {
 
   it("does not call the login handler while the form is invalid", async () => {
     const user = userEvent.setup();
-    const login = vi.fn();
+    const login = jest.fn();
     renderLoginPage({ login });
 
     await user.click(screen.getByRole("button", { name: "Sign in to dashboard" }));
@@ -94,7 +93,7 @@ describe("LoginPage form validation", () => {
 
 describe("LoginPage user interactions", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    jest.clearAllMocks();
   });
 
   it("toggles password visibility without losing the typed value", async () => {
@@ -125,7 +124,7 @@ describe("LoginPage user interactions", () => {
 
   it("submits trimmed credentials and navigates to the dashboard", async () => {
     const user = userEvent.setup();
-    const login = vi.fn().mockResolvedValue(adminUser);
+    const login = jest.fn().mockResolvedValue(adminUser);
     renderLoginPage({ login });
 
     await submitCredentials(user, "  ada@restora.test  ", "CorrectHorse1");
@@ -145,12 +144,12 @@ describe("LoginPage user interactions", () => {
 
 describe("LoginPage server responses and role states", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    jest.clearAllMocks();
   });
 
   it("shows an invalid-credentials alert and allows it to be dismissed", async () => {
     const user = userEvent.setup();
-    const login = vi.fn().mockRejectedValue(new ApiError(401, "INVALID_CREDENTIALS"));
+    const login = jest.fn().mockRejectedValue(new ApiError(401, "INVALID_CREDENTIALS"));
     renderLoginPage({ login });
 
     await submitCredentials(user, "ada@restora.test", "WrongPassword1");
@@ -165,7 +164,7 @@ describe("LoginPage server responses and role states", () => {
 
   it("explains that a non-admin account cannot use the admin console", async () => {
     const user = userEvent.setup();
-    const login = vi.fn().mockRejectedValue(new ApiError(403, "FORBIDDEN"));
+    const login = jest.fn().mockRejectedValue(new ApiError(403, "FORBIDDEN"));
     renderLoginPage({ login });
 
     await submitCredentials(user, "kim@restora.test", "CorrectHorse1");
@@ -177,7 +176,7 @@ describe("LoginPage server responses and role states", () => {
 
   it("shows a connection message for unexpected errors", async () => {
     const user = userEvent.setup();
-    const login = vi.fn().mockRejectedValue(new Error("network down"));
+    const login = jest.fn().mockRejectedValue(new Error("network down"));
     renderLoginPage({ login });
 
     await submitCredentials(user, "ada@restora.test", "CorrectHorse1");

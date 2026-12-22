@@ -1,5 +1,4 @@
-import { defineConfig } from "vitest/config";
-import { loadEnv } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -10,15 +9,6 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
-    test: {
-      environment: "jsdom",
-      globals: true,
-      setupFiles: "./src/tests/setup.ts",
-      include: ["src/**/*.test.{ts,tsx}"],
-      clearMocks: true,
-      restoreMocks: true,
-      testTimeout: 15_000,
-    },
     server: {
       port,
       // Fail fast instead of silently moving to another port; the API's origin

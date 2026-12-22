@@ -1,7 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { publicCustomerUser, publicStaffUser } from '../../src/services/auth.js';
-import { hashPassword, verifyPassword } from '../../src/utils/password.js';
-import { credentials, registration, staffRegistration } from '../../src/validators/auth.js';
+import { publicCustomerUser } from '../../../src/services/auth.js';
+import { registration } from '../../../src/validators/auth.js';
 
 const validPassword = 'CorrectHorse9Battery'; // 20 characters: lower, upper, digit
 
@@ -110,104 +108,7 @@ describe('registration schema', () => {
   });
 });
 
-describe('login credentials schema', () => {
-  it('accepts existing passwords that do not meet the complexity rule', () => {
-    const result = credentials.safeParse({ email: 'nimal@example.com', password: 'x' });
-
-    expect(result.success).toBe(true);
-  });
-
-  it('rejects an empty password and unknown fields', () => {
-    const empty = credentials.safeParse({ email: 'nimal@example.com', password: '' });
-    const unknown = credentials.safeParse({
-      email: 'nimal@example.com',
-      password: validPassword,
-      name: 'Nimal',
-    });
-
-    expect(empty.success).toBe(false);
-    expect(unknown.success).toBe(false);
-    if (empty.success) return;
-    expect(passwordPaths(empty.error)).toContain('password');
-  });
-});
-
-describe('staff registration schema', () => {
-  it.each(['kitchen', 'admin'])('accepts the %s role', (role) => {
-    const result = staffRegistration.safeParse({
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      password: validPassword,
-      role,
-    });
-
-    expect(result.success).toBe(true);
-  });
-
-  it('rejects the customer role and a missing role', () => {
-    const customerRole = staffRegistration.safeParse({
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      password: validPassword,
-      role: 'customer',
-    });
-    const missingRole = staffRegistration.safeParse({
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      password: validPassword,
-    });
-
-    expect(customerRole.success).toBe(false);
-    expect(missingRole.success).toBe(false);
-  });
-});
-
-describe('password hashing', () => {
-  it('hashes a password and verifies only the matching value', async () => {
-    const hash = await hashPassword(validPassword);
-
-    expect(hash).toMatch(/^\$2[aby]\$\d{2}\$.{53}$/);
-    expect(hash).not.toContain(validPassword);
-    expect(await verifyPassword(validPassword, hash)).toBe(true);
-    expect(await verifyPassword('WrongHorse9Battery', hash)).toBe(false);
-  });
-
-  it('returns false for a missing or malformed stored hash', async () => {
-    expect(await verifyPassword(validPassword, undefined)).toBe(false);
-    expect(await verifyPassword(validPassword, 'not-a-bcrypt-hash')).toBe(false);
-  });
-
-  it('refuses to hash or verify passwords beyond 72 UTF-8 bytes', async () => {
-    const tooLong = `Aa1${'x'.repeat(70)}`;
-    const hash = await hashPassword(validPassword);
-
-    // hashPassword throws synchronously, before it returns a promise.
-    expect(() => hashPassword(tooLong)).toThrow(RangeError);
-    expect(await verifyPassword(tooLong, hash)).toBe(false);
-  });
-});
-
 describe('public user mapping', () => {
-  it('maps a staff document without exposing the password hash', () => {
-    const user = publicStaffUser({
-      _id: { toString: () => '66f1a2b3c4d5e6f7a8b9c0d1' },
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      phone: null,
-      role: 'admin',
-    });
-
-    expect(user).toEqual({
-      id: '66f1a2b3c4d5e6f7a8b9c0d1',
-      accountType: 'staff',
-      name: 'Kasun Silva',
-      email: 'kasun@example.com',
-      phone: null,
-      role: 'admin',
-    });
-    expect(user).not.toHaveProperty('passwordHash');
-  });
-
   it('maps a customer document with a string id and the customer role', () => {
     const user = publicCustomerUser({
       _id: { toString: () => '66f1a2b3c4d5e6f7a8b9c0d2' },

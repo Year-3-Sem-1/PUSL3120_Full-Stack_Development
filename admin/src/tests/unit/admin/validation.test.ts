@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   emailField,
   nameField,
@@ -7,7 +6,7 @@ import {
   passwordStrength,
   phoneField,
   utf8ByteLength,
-} from "../../utils/validation.ts";
+} from "../../../utils/validation.ts";
 
 describe("utf8ByteLength", () => {
   it("counts ASCII characters as one byte each", () => {

@@ -1,9 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { describe, expect, it } from "vitest";
-import { type AuthContextValue, AuthContext } from "../../context/auth-context.ts";
-import { adminUser, customerUser, kitchenUser, makeAuthValue } from "../test-utils.tsx";
-import { ProtectedRoute } from "../../routes/ProtectedRoute.tsx";
+import { type AuthContextValue, AuthContext } from "../../../context/auth-context.ts";
+import { adminUser, customerUser, kitchenUser, makeAuthValue } from "../../test-utils.tsx";
+import { ProtectedRoute } from "../../../routes/ProtectedRoute.tsx";
 
 function LoginProbe() {
   const location = useLocation();

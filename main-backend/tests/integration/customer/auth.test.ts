@@ -1,33 +1,12 @@
-import { createHash, randomUUID } from 'node:crypto';
-import mongoose from 'mongoose';
+import { createHash } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../../src/app.js';
-import { connectDatabase, disconnectDatabase } from '../../src/config/database.js';
-import { loadConfig } from '../../src/config/env.js';
-import { Customer, RefreshToken, User } from '../../src/model/index.js';
-import { hashPassword } from '../../src/utils/password.js';
+import { Customer, RefreshToken, User } from '../../../src/model/index.js';
+import { hashPassword } from '../../../src/utils/password.js';
+import { uniqueEmail } from '../../helpers/accounts.js';
+import { app, setUpTestApp } from '../../helpers/app.js';
+import { cookiePair, cookieValue, logoutAs, refreshAs, setCookie } from '../../helpers/cookies.js';
 
-type HttpResponse = { headers: Record<string, string | string[] | undefined> };
-
-const config = loadConfig();
-const databaseName = `restora_test_${process.pid}_${Date.now()}`;
-
-function withDatabase(uri: string, name: string) {
-  const [base, query] = uri.split('?');
-  const schemeEnd = base.indexOf('://') + 3;
-  const pathStart = base.indexOf('/', schemeEnd);
-  const root = pathStart === -1 ? base : base.slice(0, pathStart);
-  return `${root}/${name}${query ? `?${query}` : ''}`;
-}
-
-const databaseUri = withDatabase(config.mongoUri, databaseName);
-
-let app: ReturnType<typeof createApp>;
-
-function uniqueEmail(label: string) {
-  return `${label}-${randomUUID()}@example.test`;
-}
+setUpTestApp('cust_auth', [User, Customer, RefreshToken]);
 
 function customerPayload(overrides: Record<string, unknown> = {}) {
   return {
@@ -36,22 +15,6 @@ function customerPayload(overrides: Record<string, unknown> = {}) {
     password: 'CorrectHorse9Battery',
     ...overrides,
   };
-}
-
-function setCookie(response: HttpResponse, name: string) {
-  const raw = response.headers['set-cookie'];
-  const cookies = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
-  const cookie = cookies.find((value) => value.startsWith(`${name}=`));
-  if (!cookie) throw new Error(`Expected a ${name} cookie, received: ${cookies.join(' | ') || 'none'}`);
-  return cookie;
-}
-
-function cookiePair(response: HttpResponse, name: string) {
-  return setCookie(response, name).split(';', 1)[0];
-}
-
-function cookieValue(response: HttpResponse, name: string) {
-  return cookiePair(response, name).slice(name.length + 1);
 }
 
 function decodeAccessToken(token: string) {
@@ -70,31 +33,8 @@ const register = (body: Record<string, unknown>) => request(app).post('/api/auth
 
 const customerLogin = (body: Record<string, unknown>) => request(app).post('/api/auth/customer/login').send(body);
 
-const refreshCustomer = (cookie: string) =>
-  request(app).post('/api/auth/refresh').set('Cookie', cookie).set('X-Restora-Client', 'customer');
-
-const logoutCustomer = (cookie: string) =>
-  request(app).post('/api/auth/logout').set('Cookie', cookie).set('X-Restora-Client', 'customer');
-
-const adminLogin = (body: Record<string, unknown>) => request(app).post('/api/auth/admin/login').send(body);
-const kitchenLogin = (body: Record<string, unknown>) => request(app).post('/api/auth/kitchen/login').send(body);
-const refreshAs = (client: string, cookie: string) =>
-  request(app).post('/api/auth/refresh').set('Cookie', cookie).set('X-Restora-Client', client);
-const logoutAs = (client: string, cookie: string) =>
-  request(app).post('/api/auth/logout').set('Cookie', cookie).set('X-Restora-Client', client);
-
-const STAFF_PASSWORD = 'CorrectHorse9Battery';
-
-async function createStaff(role: 'admin' | 'kitchen') {
-  const email = uniqueEmail(role);
-  await User.create({
-    name: role === 'admin' ? 'Test Administrator' : 'Test Kitchen',
-    email,
-    passwordHash: await hashPassword(STAFF_PASSWORD),
-    role,
-  });
-  return { email, password: STAFF_PASSWORD };
-}
+const refreshCustomer = (cookie: string) => refreshAs('customer', cookie);
+const logoutCustomer = (cookie: string) => logoutAs('customer', cookie);
 
 const me = (accessToken: string) => request(app).get('/api/auth/me').set('Authorization', `Bearer ${accessToken}`);
 
@@ -104,27 +44,6 @@ async function registerAndLogin() {
   const login = await customerLogin({ email: payload.email, password: payload.password }).expect(200);
   return { payload, login };
 }
-
-beforeAll(async () => {
-  await connectDatabase(databaseUri);
-  await mongoose.connection.dropDatabase();
-  // The app connects with autoIndex disabled; production applies these indexes
-  // through migrations, so the test database must create them explicitly.
-  await Promise.all([User.createIndexes(), Customer.createIndexes(), RefreshToken.createIndexes()]);
-});
-
-afterAll(async () => {
-  if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.dropDatabase();
-  }
-  await disconnectDatabase();
-});
-
-beforeEach(() => {
-  // A fresh app per test also resets the in-memory rate-limit stores, so the
-  // auth suite is not throttled while it exercises repeated sign-in flows.
-  app = createApp(config);
-});
 
 describe('registration and login', () => {
   it('registers a customer (201) and logs in (200) with a cookie and access token', async () => {
@@ -204,81 +123,6 @@ describe('registration and login', () => {
     const response = await register(customerPayload({ password: 'short' })).expect(400);
 
     expect(response.body).toEqual({ error: 'INVALID_INPUT', fields: expect.arrayContaining(['password']) });
-  });
-});
-
-describe('per-client refresh cookies', () => {
-  it('sets the admin and kitchen cookies on their own login endpoints', async () => {
-    const admin = await createStaff('admin');
-    const kitchen = await createStaff('kitchen');
-
-    const adminSession = await adminLogin(admin).expect(200);
-    const adminCookie = setCookie(adminSession, 'tt_refresh_admin');
-    expect(adminCookie).toContain('HttpOnly');
-    expect(adminCookie).toContain('Path=/api/auth');
-    expect(adminCookie).toContain('SameSite=Lax');
-    expect(cookieValue(adminSession, 'tt_refresh_admin')).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(setCookie.bind(null, adminSession, 'tt_refresh_kitchen')).toThrow();
-
-    const kitchenSession = await kitchenLogin(kitchen).expect(200);
-    const kitchenCookie = setCookie(kitchenSession, 'tt_refresh_kitchen');
-    expect(kitchenCookie).toContain('HttpOnly');
-    expect(kitchenCookie).toContain('Path=/api/auth');
-    expect(kitchenCookie).toContain('SameSite=Lax');
-    expect(cookieValue(kitchenSession, 'tt_refresh_kitchen')).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(setCookie.bind(null, kitchenSession, 'tt_refresh_admin')).toThrow();
-  });
-
-  it('keeps admin and kitchen sessions separate when both cookies are sent', async () => {
-    const admin = await createStaff('admin');
-    const kitchen = await createStaff('kitchen');
-    const adminSession = await adminLogin(admin).expect(200);
-    const kitchenSession = await kitchenLogin(kitchen).expect(200);
-    const bothCookies = `${cookiePair(adminSession, 'tt_refresh_admin')}; ${cookiePair(
-      kitchenSession,
-      'tt_refresh_kitchen',
-    )}`;
-
-    const refreshedAdmin = await refreshAs('admin', bothCookies).expect(200);
-    expect(refreshedAdmin.body.user).toMatchObject({ accountType: 'staff', role: 'admin', email: admin.email });
-    expect(cookieValue(refreshedAdmin, 'tt_refresh_admin')).toMatch(/^[A-Za-z0-9_-]{43}$/);
-
-    const refreshedKitchen = await refreshAs('kitchen', bothCookies).expect(200);
-    expect(refreshedKitchen.body.user).toMatchObject({
-      accountType: 'staff',
-      role: 'kitchen',
-      email: kitchen.email,
-    });
-    expect(cookieValue(refreshedKitchen, 'tt_refresh_kitchen')).toMatch(/^[A-Za-z0-9_-]{43}$/);
-  });
-
-  it('rejects a refresh when the header selects a cookie the client does not hold', async () => {
-    const admin = await createStaff('admin');
-    const adminSession = await adminLogin(admin).expect(200);
-    const adminCookie = cookiePair(adminSession, 'tt_refresh_admin');
-
-    const wrongClient = await refreshAs('kitchen', adminCookie).expect(401);
-    expect(wrongClient.body).toEqual({ error: 'AUTHENTICATION_REQUIRED' });
-  });
-
-  it('clears only the selected client cookie on logout', async () => {
-    const admin = await createStaff('admin');
-    const kitchen = await createStaff('kitchen');
-    const adminSession = await adminLogin(admin).expect(200);
-    const kitchenSession = await kitchenLogin(kitchen).expect(200);
-    const bothCookies = `${cookiePair(adminSession, 'tt_refresh_admin')}; ${cookiePair(
-      kitchenSession,
-      'tt_refresh_kitchen',
-    )}`;
-
-    const logout = await logoutAs('admin', bothCookies).expect(204);
-    expect(setCookie(logout, 'tt_refresh_admin')).toMatch(/^tt_refresh_admin=;/);
-    expect(setCookie.bind(null, logout, 'tt_refresh_kitchen')).toThrow();
-
-    // The admin session is revoked, but the kitchen cookie still refreshes.
-    await refreshAs('admin', bothCookies).expect(401);
-    const kitchenRefresh = await refreshAs('kitchen', bothCookies).expect(200);
-    expect(kitchenRefresh.body.user.role).toBe('kitchen');
   });
 });
 
