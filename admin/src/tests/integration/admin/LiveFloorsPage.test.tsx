@@ -3,37 +3,37 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import QRCode from "qrcode";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as floorsApi from "../../api/floors.ts";
-import type { FloorTable } from "../../types/liveFloors.ts";
-import { LiveFloorsPage } from "../LiveFloorsPage.tsx";
+import * as floorsApi from "../../../api/floors.ts";
+import type { FloorTable } from "../../../types/liveFloors.ts";
+import { LiveFloorsPage } from "../../../pages/LiveFloorsPage.tsx";
 
-vi.mock("../../api/floors.ts", () => ({
-  listFloorTables: vi.fn(),
-  seedFloorTables: vi.fn(),
-  createFloorTable: vi.fn(),
-  updateFloorTable: vi.fn(),
-  deleteFloorTable: vi.fn(),
-  startWalkInTableSession: vi.fn(),
-  seatTableReservation: vi.fn(),
-  releaseTableReservation: vi.fn(),
-  updateTableSplitMode: vi.fn(),
-  forceCloseTableSession: vi.fn(),
-  unpairTableScreen: vi.fn(),
+jest.mock("../../../api/floors.ts", () => ({
+  listFloorTables: jest.fn(),
+  seedFloorTables: jest.fn(),
+  createFloorTable: jest.fn(),
+  updateFloorTable: jest.fn(),
+  deleteFloorTable: jest.fn(),
+  startWalkInTableSession: jest.fn(),
+  seatTableReservation: jest.fn(),
+  releaseTableReservation: jest.fn(),
+  updateTableSplitMode: jest.fn(),
+  forceCloseTableSession: jest.fn(),
+  unpairTableScreen: jest.fn(),
 }));
 
-vi.mock("qrcode", () => ({
+jest.mock("qrcode", () => ({
+  __esModule: true,
   default: {
-    toDataURL: vi.fn(async () => "data:image/png;base64,FAKEQR"),
-    toString: vi.fn(async () => "<svg><rect /></svg>"),
+    toDataURL: jest.fn(async () => "data:image/png;base64,FAKEQR"),
+    toString: jest.fn(async () => "<svg><rect /></svg>"),
   },
 }));
 
-vi.mock("sonner", () => ({
+jest.mock("sonner", () => ({
   toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
+    success: jest.fn(),
+    error: jest.fn(),
+    info: jest.fn(),
   },
 }));
 
@@ -118,21 +118,21 @@ function renderPage() {
 
 describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.useRealTimers();
-    vi.mocked(floorsApi.listFloorTables).mockResolvedValue(sampleTables);
+    jest.clearAllMocks();
+    jest.useRealTimers();
+    jest.mocked(floorsApi.listFloorTables).mockResolvedValue(sampleTables);
   });
 
   it("FE-01: toggles live sync polling and automatically refetches every 5s when active", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    jest.useFakeTimers({ advanceTimers: true });
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
 
     renderPage();
 
     await waitFor(() => expect(floorsApi.listFloorTables).toHaveBeenCalledTimes(1));
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5100);
+      await jest.advanceTimersByTimeAsync(5100);
     });
     expect(floorsApi.listFloorTables).toHaveBeenCalledTimes(2);
 
@@ -144,7 +144,7 @@ describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)",
     );
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(6000);
+      await jest.advanceTimersByTimeAsync(6000);
     });
     expect(floorsApi.listFloorTables).toHaveBeenCalledTimes(2);
   });
@@ -170,7 +170,7 @@ describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)",
 
   it("FE-03: validates Add Table form (short ID, invalid capacity, duplicate ID) and submits valid table", async () => {
     const user = userEvent.setup();
-    vi.mocked(floorsApi.createFloorTable).mockResolvedValue({
+    jest.mocked(floorsApi.createFloorTable).mockResolvedValue({
       id: "table-w-07",
       label: "W-07",
       hallType: "walk-in",
@@ -227,7 +227,7 @@ describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)",
 
   it("FE-04: opens Edit Table, deletes free table after confirmation, and blocks deleting occupied table", async () => {
     const user = userEvent.setup();
-    vi.mocked(floorsApi.deleteFloorTable).mockResolvedValue({
+    jest.mocked(floorsApi.deleteFloorTable).mockResolvedValue({
       deletedId: "table-w-01",
       label: "W-01",
     });
@@ -255,8 +255,8 @@ describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)",
 
   it("FE-05: inspects occupied table, updates split mode, and force-closes session via confirmation", async () => {
     const user = userEvent.setup();
-    vi.mocked(floorsApi.updateTableSplitMode).mockResolvedValue(sampleTables[2]);
-    vi.mocked(floorsApi.forceCloseTableSession).mockResolvedValue({
+    jest.mocked(floorsApi.updateTableSplitMode).mockResolvedValue(sampleTables[2]);
+    jest.mocked(floorsApi.forceCloseTableSession).mockResolvedValue({
       ...sampleTables[2],
       status: "free",
       session: null,
@@ -287,7 +287,7 @@ describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)",
 
   it("FE-06: validates Quick Seat Walk-In on free table and starts session with valid input", async () => {
     const user = userEvent.setup();
-    vi.mocked(floorsApi.startWalkInTableSession).mockResolvedValue({
+    jest.mocked(floorsApi.startWalkInTableSession).mockResolvedValue({
       ...sampleTables[0],
       status: "seated",
     });
@@ -347,8 +347,8 @@ describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)",
       ...sampleTables[0],
       displayDevice: { pairedAt: now, lastSeenAt: now },
     };
-    vi.mocked(floorsApi.listFloorTables).mockResolvedValue([pairedTable, ...sampleTables.slice(1)]);
-    vi.mocked(floorsApi.unpairTableScreen).mockResolvedValue({ ...pairedTable, displayDevice: null });
+    jest.mocked(floorsApi.listFloorTables).mockResolvedValue([pairedTable, ...sampleTables.slice(1)]);
+    jest.mocked(floorsApi.unpairTableScreen).mockResolvedValue({ ...pairedTable, displayDevice: null });
 
     renderPage();
     const card = await screen.findByRole("button", { name: /Inspect table W-01/i });

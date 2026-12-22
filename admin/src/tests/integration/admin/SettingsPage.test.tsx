@@ -1,23 +1,22 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as settingsApi from "../../api/settings.ts";
-import type { RestaurantSettings } from "../../types/settings.ts";
-import { renderWithProviders } from "../test-utils.tsx";
-import { SettingsPage } from "../../pages/SettingsPage.tsx";
+import * as settingsApi from "../../../api/settings.ts";
+import type { RestaurantSettings } from "../../../types/settings.ts";
+import { renderWithProviders } from "../../test-utils.tsx";
+import { SettingsPage } from "../../../pages/SettingsPage.tsx";
 
-vi.mock("sonner", () => ({
+jest.mock("sonner", () => ({
   toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    warning: vi.fn(),
+    success: jest.fn(),
+    error: jest.fn(),
+    info: jest.fn(),
+    warning: jest.fn(),
   },
 }));
 
-vi.mock("../../api/settings.ts", () => ({
-  getRestaurantSettings: vi.fn(),
-  updateRestaurantSettings: vi.fn(),
+jest.mock("../../../api/settings.ts", () => ({
+  getRestaurantSettings: jest.fn(),
+  updateRestaurantSettings: jest.fn(),
 }));
 
 const restaurantSettings: RestaurantSettings = {
@@ -58,9 +57,9 @@ function settingsForm(): HTMLFormElement {
 
 describe("SettingsPage validation", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(settingsApi.getRestaurantSettings).mockResolvedValue(restaurantSettings);
-    vi.mocked(settingsApi.updateRestaurantSettings).mockResolvedValue(restaurantSettings);
+    jest.clearAllMocks();
+    jest.mocked(settingsApi.getRestaurantSettings).mockResolvedValue(restaurantSettings);
+    jest.mocked(settingsApi.updateRestaurantSettings).mockResolvedValue(restaurantSettings);
   });
 
   it("rejects a visit duration outside the supported range", async () => {
@@ -132,9 +131,9 @@ describe("SettingsPage validation", () => {
 
 describe("SettingsPage user interactions", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(settingsApi.getRestaurantSettings).mockResolvedValue(restaurantSettings);
-    vi.mocked(settingsApi.updateRestaurantSettings).mockResolvedValue(restaurantSettings);
+    jest.clearAllMocks();
+    jest.mocked(settingsApi.getRestaurantSettings).mockResolvedValue(restaurantSettings);
+    jest.mocked(settingsApi.updateRestaurantSettings).mockResolvedValue(restaurantSettings);
   });
 
   it("toggles a day open and enabled its time inputs", async () => {
@@ -184,7 +183,7 @@ describe("SettingsPage user interactions", () => {
 
   it("saves the edited settings with the weekly operating hours", async () => {
     const user = userEvent.setup();
-    vi.mocked(settingsApi.updateRestaurantSettings).mockResolvedValue({
+    jest.mocked(settingsApi.updateRestaurantSettings).mockResolvedValue({
       ...restaurantSettings,
       defaultVisitMinutes: 120,
     });
@@ -234,18 +233,18 @@ describe("SettingsPage user interactions", () => {
 
 describe("SettingsPage loading states", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    jest.clearAllMocks();
   });
 
   it("shows a loading message before the settings arrive", () => {
-    vi.mocked(settingsApi.getRestaurantSettings).mockReturnValue(new Promise(() => {}));
+    jest.mocked(settingsApi.getRestaurantSettings).mockReturnValue(new Promise(() => {}));
     renderSettingsPage();
 
     expect(screen.getByText("Loading restaurant settings...")).toBeInTheDocument();
   });
 
   it("does not show the form while settings are loading", () => {
-    vi.mocked(settingsApi.getRestaurantSettings).mockReturnValue(new Promise(() => {}));
+    jest.mocked(settingsApi.getRestaurantSettings).mockReturnValue(new Promise(() => {}));
     renderSettingsPage();
 
     expect(screen.queryByRole("button", { name: "Save Settings" })).not.toBeInTheDocument();

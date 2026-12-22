@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
-import { describe, expect, it } from 'vitest';
-import { needsQrToken } from '../../src/services/table-qr.js';
+import { needsQrToken } from '../../../src/services/table-qr.js';
 
 type QrTable = Parameters<typeof needsQrToken>[0];
 

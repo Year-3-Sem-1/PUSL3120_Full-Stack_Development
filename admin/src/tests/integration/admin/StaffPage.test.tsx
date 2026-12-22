@@ -1,34 +1,33 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as adminApi from "../../api/admin.ts";
-import type { StaffAccount } from "../../types/admin.ts";
-import { adminUser, renderWithProviders } from "../test-utils.tsx";
-import { StaffPage } from "../../pages/StaffPage.tsx";
+import * as adminApi from "../../../api/admin.ts";
+import type { StaffAccount } from "../../../types/admin.ts";
+import { adminUser, renderWithProviders } from "../../test-utils.tsx";
+import { StaffPage } from "../../../pages/StaffPage.tsx";
 
-vi.mock("sonner", () => ({
+jest.mock("sonner", () => ({
   toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    warning: vi.fn(),
+    success: jest.fn(),
+    error: jest.fn(),
+    info: jest.fn(),
+    warning: jest.fn(),
   },
 }));
 
-vi.mock("../../api/admin.ts", () => ({
-  listStaff: vi.fn(),
-  createStaff: vi.fn(),
-  updateStaff: vi.fn(),
-  disableStaff: vi.fn(),
-  enableStaff: vi.fn(),
-  listStaffSessions: vi.fn(),
-  revokeStaffSessions: vi.fn(),
-  listCustomers: vi.fn(),
-  updateCustomer: vi.fn(),
-  disableCustomer: vi.fn(),
-  enableCustomer: vi.fn(),
-  listCustomerSessions: vi.fn(),
-  revokeCustomerSessions: vi.fn(),
+jest.mock("../../../api/admin.ts", () => ({
+  listStaff: jest.fn(),
+  createStaff: jest.fn(),
+  updateStaff: jest.fn(),
+  disableStaff: jest.fn(),
+  enableStaff: jest.fn(),
+  listStaffSessions: jest.fn(),
+  revokeStaffSessions: jest.fn(),
+  listCustomers: jest.fn(),
+  updateCustomer: jest.fn(),
+  disableCustomer: jest.fn(),
+  enableCustomer: jest.fn(),
+  listCustomerSessions: jest.fn(),
+  revokeCustomerSessions: jest.fn(),
 }));
 
 const selfAdmin: StaffAccount = {
@@ -93,8 +92,8 @@ async function openCreateDialog(user: ReturnType<typeof userEvent.setup>) {
 
 describe("StaffPage directory states", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(adminApi.listStaff).mockResolvedValue(staffPage);
+    jest.clearAllMocks();
+    jest.mocked(adminApi.listStaff).mockResolvedValue(staffPage);
   });
 
   it("renders staff roles, contact details, and account statuses", async () => {
@@ -174,7 +173,7 @@ describe("StaffPage directory states", () => {
   });
 
   it("shows an empty state when no accounts match the filters", async () => {
-    vi.mocked(adminApi.listStaff).mockResolvedValue({
+    jest.mocked(adminApi.listStaff).mockResolvedValue({
       users: [],
       pagination: { page: 1, limit: 10, total: 0, totalPages: 1 },
     });
@@ -187,8 +186,8 @@ describe("StaffPage directory states", () => {
 
 describe("StaffPage create-account form validation", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(adminApi.listStaff).mockResolvedValue(staffPage);
+    jest.clearAllMocks();
+    jest.mocked(adminApi.listStaff).mockResolvedValue(staffPage);
   });
 
   it("shows validation errors for every required field", async () => {
@@ -240,7 +239,7 @@ describe("StaffPage create-account form validation", () => {
 
   it("submits a valid account and closes the modal", async () => {
     const user = userEvent.setup();
-    vi.mocked(adminApi.createStaff).mockResolvedValue({
+    jest.mocked(adminApi.createStaff).mockResolvedValue({
       ...kitchenStaff,
       id: "staff-9",
       name: "New Person",
@@ -275,8 +274,8 @@ describe("StaffPage create-account form validation", () => {
 
 describe("StaffPage role-based account actions", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(adminApi.listStaff).mockResolvedValue(staffPage);
+    jest.clearAllMocks();
+    jest.mocked(adminApi.listStaff).mockResolvedValue(staffPage);
   });
 
   it("locks the role selector when an administrator edits their own account", async () => {
@@ -305,7 +304,7 @@ describe("StaffPage role-based account actions", () => {
 
   it("confirms before disabling another staff account", async () => {
     const user = userEvent.setup();
-    vi.mocked(adminApi.disableStaff).mockResolvedValue({
+    jest.mocked(adminApi.disableStaff).mockResolvedValue({
       ...kitchenStaff,
       disabledAt: "2026-03-01T10:00:00.000Z",
     });
@@ -327,7 +326,7 @@ describe("StaffPage role-based account actions", () => {
 
   it("confirms before re-enabling a disabled staff account", async () => {
     const user = userEvent.setup();
-    vi.mocked(adminApi.enableStaff).mockResolvedValue({ ...disabledStaff, disabledAt: null });
+    jest.mocked(adminApi.enableStaff).mockResolvedValue({ ...disabledStaff, disabledAt: null });
     renderStaffPage();
     await screen.findByText("Retired Rita");
 

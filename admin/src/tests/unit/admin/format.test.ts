@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   decodeJwtClaims,
   describeApiError,
@@ -9,7 +8,7 @@ import {
   greetingFor,
   initialsFor,
   roleLabel,
-} from "../../utils/format.ts";
+} from "../../../utils/format.ts";
 
 describe("roleLabel", () => {
   it("maps staff roles to their human-readable labels", () => {

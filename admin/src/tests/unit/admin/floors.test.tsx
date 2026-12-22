@@ -1,16 +1,15 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
 import type { ActiveSession, FloorTable } from "../../../types/liveFloors.ts";
-import { TableCard } from "../TableCard.tsx";
-import { TableFormModal } from "../TableFormModal.tsx";
+import { TableCard } from "../../../components/live-floors/TableCard.tsx";
+import { TableFormModal } from "../../../components/live-floors/TableFormModal.tsx";
 import {
   SCREEN_OFFLINE_AFTER_MS,
   formatLkr,
   getScreenStatus,
   getSessionRemainingLkr,
   getSessionTotalLkr,
-} from "../statusConfig.ts";
+} from "../../../components/live-floors/statusConfig.ts";
 
 const mockSession: ActiveSession = {
   visitId: "visit-1",
@@ -55,9 +54,9 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
 
   it("FE-U02: TableCard triggers View QR and Edit Table without triggering card selection", async () => {
     const user = userEvent.setup();
-    const onSelect = vi.fn();
-    const onViewQr = vi.fn();
-    const onEdit = vi.fn();
+    const onSelect = jest.fn();
+    const onViewQr = jest.fn();
+    const onEdit = jest.fn();
 
     render(
       <TableCard
@@ -83,8 +82,8 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
 
   it("FE-U03: TableFormModal auto-suggests next hall prefix when switching halls and validates duplicates", async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    const onClose = vi.fn();
+    const onSubmit = jest.fn();
+    const onClose = jest.fn();
 
     render(
       <TableFormModal
@@ -126,8 +125,8 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
 
   it("FE-U05: TableCard shows the screen status and only offers Unpair when a screen is paired", async () => {
     const user = userEvent.setup();
-    const onSelect = vi.fn();
-    const onUnpairScreen = vi.fn();
+    const onSelect = jest.fn();
+    const onUnpairScreen = jest.fn();
     const pairedTable: FloorTable = {
       ...mockTable,
       displayDevice: { pairedAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() },
@@ -138,8 +137,8 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
         table={{ ...mockTable, displayDevice: null }}
         selected={false}
         onSelect={onSelect}
-        onViewQr={vi.fn()}
-        onEdit={vi.fn()}
+        onViewQr={jest.fn()}
+        onEdit={jest.fn()}
         onUnpairScreen={onUnpairScreen}
       />,
     );
@@ -151,8 +150,8 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
         table={pairedTable}
         selected={false}
         onSelect={onSelect}
-        onViewQr={vi.fn()}
-        onEdit={vi.fn()}
+        onViewQr={jest.fn()}
+        onEdit={jest.fn()}
         onUnpairScreen={onUnpairScreen}
       />,
     );
