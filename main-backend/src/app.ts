@@ -7,6 +7,7 @@ import { handleError } from './middleware/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { publicMenuRoutes } from './routes/public-menu.js';
+import { publicSettingsRoutes } from './routes/public-settings.js';
 import { tableDisplayRoutes } from './routes/table-display.js';
 import { tableRoutes } from './routes/tables.js';
 import { createAuthService } from './services/auth.js';
@@ -17,7 +18,6 @@ export function createApp(config: AppConfig) {
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy > 0 ? config.trustProxy : false);
   app.use(helmet());
-  // Authenticated and account data must never be stored by a shared cache.
   app.use('/api', (_request, response, next) => {
     response.set('Cache-Control', 'no-store');
     next();
@@ -32,6 +32,7 @@ export function createApp(config: AppConfig) {
   });
   app.use('/api/auth', authRoutes(config, auth));
   app.use('/api/menu', publicMenuRoutes());
+  app.use('/api/settings', publicSettingsRoutes());
   app.use('/api/admin', adminRoutes(config, auth));
   app.use('/api/tables', tableRoutes(auth));
   app.use('/api/table-display', tableDisplayRoutes(auth));
