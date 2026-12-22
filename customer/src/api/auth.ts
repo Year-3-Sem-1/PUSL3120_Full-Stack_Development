@@ -1,4 +1,10 @@
-import type { AuthSessionResponse, PublicUser, RegisterInput, RegisterResult } from "../types/auth.ts";
+import type {
+  AuthSessionResponse,
+  PublicUser,
+  RegisterInput,
+  RegisterResult,
+  VerifyOtpInput,
+} from "../types/auth.ts";
 import { ApiError, apiRequest, refreshAccessSession, setAccessToken } from "./client.ts";
 
 // The API issues the access token in the body and the refresh token as an
@@ -31,6 +37,27 @@ export async function registerCustomer(input: RegisterInput): Promise<RegisterRe
   return apiRequest<RegisterResult>("/api/auth/register", {
     method: "POST",
     body,
+    auth: false,
+    retryOnUnauthorized: false,
+  });
+}
+
+/** `POST /api/auth/customer/verify-otp` → 200 verified customer. */
+export async function verifyCustomerOtp(input: VerifyOtpInput): Promise<PublicUser> {
+  const data = await apiRequest<{ user: PublicUser }>("/api/auth/customer/verify-otp", {
+    method: "POST",
+    body: input,
+    auth: false,
+    retryOnUnauthorized: false,
+  });
+  return data.user;
+}
+
+/** `POST /api/auth/customer/resend-otp` → 202 accepted. */
+export async function resendCustomerOtp(email: string): Promise<void> {
+  await apiRequest<{ status: string }>("/api/auth/customer/resend-otp", {
+    method: "POST",
+    body: { email },
     auth: false,
     retryOnUnauthorized: false,
   });

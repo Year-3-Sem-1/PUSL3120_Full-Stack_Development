@@ -7,7 +7,6 @@ interface AuthLayoutProps {
   eyebrow: string;
   asideTitle: string;
   asideCopy: string;
-  points: string[];
   children: ReactNode;
   footer: ReactNode;
   wide?: boolean;
@@ -17,7 +16,6 @@ export function AuthLayout({
   eyebrow,
   asideTitle,
   asideCopy,
-  points,
   children,
   footer,
   wide = false,
@@ -42,18 +40,6 @@ export function AuthLayout({
             </h1>
             <p className="text-inverse-70 mt-5 max-w-md text-sm leading-7">{asideCopy}</p>
           </div>
-
-          <ol className="mt-10 space-y-3">
-            {points.map((point, index) => (
-              <li
-                key={point}
-                className="border-inverse-15 bg-inverse-10 flex items-start gap-3 rounded-2xl border p-4"
-              >
-                <span className="badge badge-on-dark font-mono-code">{String(index + 1).padStart(2, "0")}</span>
-                <span className="text-inverse-75 text-sm leading-6">{point}</span>
-              </li>
-            ))}
-          </ol>
         </aside>
 
         <section className="bg-surface flex flex-col px-4 py-6 sm:px-10 sm:py-10 lg:px-12 xl:px-16">

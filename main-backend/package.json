@@ -19,6 +19,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.1",
     "multer": "^2.5.0",
+    "nodemailer": "^11.1.0",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "socket.io": "^4.8.4",
@@ -57,5 +58,10 @@
     "db:seed-floors": "tsx src/scripts/seed-floors.ts",
     "admin:create": "tsx src/scripts/create-admin.ts",
     "admin:create:prod": "node dist/scripts/create-admin.js"
+  },
+  "allowScripts": {
+    "@parcel/watcher@2.6.0": true,
+    "@swc/core@1.16.32": true,
+    "esbuild@0.28.2": true
   }
 }

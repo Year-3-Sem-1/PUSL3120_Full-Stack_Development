@@ -38,6 +38,11 @@ const customerSchema = new Schema(
     phone: phoneField,
     noShowCount: { ...integer(0), default: 0 },
     disabledAt: { type: Date, default: null },
+    emailVerifiedAt: { type: Date, default: null },
+    verificationOtpHash: { type: String, match: /^[a-f0-9]{64}$/, select: false, default: null },
+    verificationOtpExpiresAt: { type: Date, select: false, default: null },
+    verificationOtpAttempts: { type: Number, min: 0, select: false, default: 0 },
+    verificationOtpLastSentAt: { type: Date, select: false, default: null },
   },
   options,
 );

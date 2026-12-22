@@ -6,6 +6,7 @@ import { backfillRefreshSessionIds } from './002-backfill-refresh-session-ids.js
 import { splitCustomersAndStaff } from './003-split-customers-and-staff.js';
 import { tableDisplayDevices } from './004-table-display-devices.js';
 import { tableQrTokens } from './005-table-qr-tokens.js';
+import { customerEmailVerification } from './006-customer-email-verification.js';
 
 type Database = NonNullable<Connection['db']>;
 type MigrationRecord = { _id: string; appliedAt?: Date; startedAt?: Date; owner?: string };
@@ -16,6 +17,7 @@ const migrations = [
   splitCustomersAndStaff,
   tableDisplayDevices,
   tableQrTokens,
+  customerEmailVerification,
 ];
 const lockId = 'migration-lock';
 

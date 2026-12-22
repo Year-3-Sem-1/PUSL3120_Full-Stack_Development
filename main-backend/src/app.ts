@@ -3,6 +3,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { databaseIsReady } from './config/database.js';
 import type { AppConfig } from './config/env.js';
+import { createMailer, type Mailer } from './mail/mailer.js';
 import { handleError } from './middleware/errors.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
@@ -12,7 +13,7 @@ import { tableDisplayRoutes } from './routes/table-display.js';
 import { tableRoutes } from './routes/tables.js';
 import { createAuthService } from './services/auth.js';
 
-export function createApp(config: AppConfig) {
+export function createApp(config: AppConfig, mailer: Mailer = createMailer(config.smtp)) {
   const app = express();
   const auth = createAuthService(config);
   app.disable('x-powered-by');
@@ -30,7 +31,7 @@ export function createApp(config: AppConfig) {
     const ready = databaseIsReady();
     response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
   });
-  app.use('/api/auth', authRoutes(config, auth));
+  app.use('/api/auth', authRoutes(config, auth, mailer));
   app.use('/api/menu', publicMenuRoutes());
   app.use('/api/settings', publicSettingsRoutes());
   app.use('/api/admin', adminRoutes(config, auth));

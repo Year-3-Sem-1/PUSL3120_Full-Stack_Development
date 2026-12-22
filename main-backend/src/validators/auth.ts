@@ -18,6 +18,18 @@ export const credentials = z.strictObject({
   password: z.string().min(1).refine(validLength, 'Password must not exceed 72 UTF-8 bytes'),
 });
 
+export const emailVerification = z.strictObject({
+  email: emailSchema,
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6-digit code'),
+});
+
+export const resendVerification = z.strictObject({
+  email: emailSchema,
+});
+
 export const registration = credentials.extend({
   name: nameSchema,
   phone: phoneSchema,
