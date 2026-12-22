@@ -1,5 +1,5 @@
 import { model, Schema, type InferSchemaType } from 'mongoose';
-import { integer, options, ref, text } from './fields.js';
+import { digest, embedded, integer, options, ref, text } from './fields.js';
 
 export const tableTypes = ['walk-in', 'reservable'] as const;
 export type TableType = (typeof tableTypes)[number];
@@ -10,6 +10,19 @@ export type VisitType = (typeof visitTypes)[number];
 export const visitStatuses = ['reserved', 'seated', 'closed', 'cancelled', 'no-show'] as const;
 export type VisitStatus = (typeof visitStatuses)[number];
 
+// The tablet that stands on a table and shows its QR code. It authenticates
+// with a long random device token; only the token's SHA-256 hash is stored, so
+// a database leak does not let anyone impersonate a table screen.
+const displayDeviceSchema = new Schema(
+  {
+    tokenHash: { ...digest, required: true },
+    pairedAt: { type: Date, required: true },
+    pairedByUserId: ref('User'),
+    lastSeenAt: { type: Date, required: true },
+  },
+  embedded,
+);
+
 const diningTableSchema = new Schema(
   {
     label: text(30),
@@ -19,6 +32,12 @@ const diningTableSchema = new Schema(
     qrCodeSlug: { type: String, trim: true, lowercase: true, maxlength: 64, required: true },
     activeVisitId: { ...ref('TableVisit', false), default: null },
     isActive: { type: Boolean, default: true },
+    qrToken: { type: String, match: /^[A-Za-z0-9_-]{43}$/, default: null },
+    qrTokenIssuedAt: { type: Date, default: null },
+    cleaningUntil: { type: Date, default: null },
+    // null = no device paired. Pairing replaces the whole object, so the
+    // previous device's token stops working at once (one device per table).
+    displayDevice: { type: displayDeviceSchema, default: null },
   },
   options,
 );
@@ -26,6 +45,14 @@ const diningTableSchema = new Schema(
 diningTableSchema.index({ label: 1 }, { unique: true });
 diningTableSchema.index({ qrCodeSlug: 1 }, { unique: true });
 diningTableSchema.index({ tableType: 1, isActive: 1 });
+// A sparse index would still index `displayDevice: null`, so a partial filter
+// limits the unique constraint to tables that actually have a paired device.
+diningTableSchema.index(
+  { 'displayDevice.tokenHash': 1 },
+  { unique: true, partialFilterExpression: { 'displayDevice.tokenHash': { $type: 'string' } } },
+);
+
+diningTableSchema.index({ qrToken: 1 }, { unique: true, partialFilterExpression: { qrToken: { $type: 'string' } } });
 
 const tableVisitSchema = new Schema(
   {

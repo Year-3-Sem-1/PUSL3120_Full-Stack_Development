@@ -89,6 +89,17 @@ export async function updateTableSplitMode(id: string, splitMode: SplitMode): Pr
   return data.table;
 }
 
+/** Unpairs the table-display tablet on this table; that tablet returns to its setup screen. */
+export async function unpairTableScreen(id: string): Promise<FloorTable> {
+  const data = await apiRequest<{ table: FloorTable }>(
+    `/api/admin/tables/${encodeURIComponent(id)}/device`,
+    {
+      method: "DELETE",
+    },
+  );
+  return data.table;
+}
+
 export async function forceCloseTableSession(id: string): Promise<FloorTable> {
   const data = await apiRequest<{ table: FloorTable }>(
     `/api/admin/tables/${encodeURIComponent(id)}/force-close`,

@@ -6,6 +6,7 @@ import {
   createFloorTable,
   deleteFloorTable,
   forceCloseTableSession,
+  unpairTableScreen,
   listFloorTables,
   releaseTableReservation,
   seatTableReservation,
@@ -58,6 +59,7 @@ interface HallSectionProps {
   onSelectTable: (table: FloorTable) => void;
   onViewQr: (table: FloorTable) => void;
   onEditTable: (table: FloorTable) => void;
+  onUnpairScreen: (table: FloorTable) => void;
 }
 
 function HallSkeleton() {
@@ -94,6 +96,7 @@ function HallSection({
   onSelectTable,
   onViewQr,
   onEditTable,
+  onUnpairScreen,
 }: HallSectionProps) {
   const hallInfo = HALL_LABELS[hallType];
 
@@ -145,6 +148,7 @@ function HallSection({
               onSelect={onSelectTable}
               onViewQr={onViewQr}
               onEdit={onEditTable}
+              onUnpairScreen={onUnpairScreen}
             />
           ))}
         </div>
@@ -182,6 +186,7 @@ export function LiveFloorsPage() {
   const [editingTable, setEditingTable] = useState<FloorTable | null>(null);
   const [forceCloseTarget, setForceCloseTarget] = useState<FloorTable | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FloorTable | null>(null);
+  const [unpairTarget, setUnpairTarget] = useState<FloorTable | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const notificationsRef = useRef<HTMLDivElement>(null);
@@ -474,6 +479,22 @@ export function LiveFloorsPage() {
     },
   });
 
+  const unpairScreenMutation = useMutation({
+    mutationFn: unpairTableScreen,
+    onSuccess: (updated) => {
+      syncFloors();
+      setUnpairTarget(null);
+      toast.success(`Unpaired the screen on Table ${updated.label}.`, {
+        description: "That tablet now shows its setup screen until staff pair it again.",
+      });
+    },
+    onError: (error) => {
+      toast.error("Could not unpair screen", {
+        description: errorMessageOf(error, "Please try again."),
+      });
+    },
+  });
+
   const seedMutation = useMutation({
     mutationFn: seedFloorTables,
     onSuccess: (result) => {
@@ -547,7 +568,11 @@ export function LiveFloorsPage() {
   const showWalkIn = hallFilter === "all" || hallFilter === "walk-in";
   const showReservable = hallFilter === "all" || hallFilter === "reservable";
   const anyModalOpen =
-    formOpen || Boolean(qrTable) || Boolean(forceCloseTarget) || Boolean(deleteTarget);
+    formOpen ||
+    Boolean(qrTable) ||
+    Boolean(forceCloseTarget) ||
+    Boolean(deleteTarget) ||
+    Boolean(unpairTarget);
 
   const kpiCards = [
     {
@@ -868,6 +893,7 @@ export function LiveFloorsPage() {
             onSelectTable={(table) => setSelectedTableId(table.id)}
             onViewQr={(table) => setQrTableId(table.id)}
             onEditTable={handleOpenEditModal}
+            onUnpairScreen={(table) => setUnpairTarget(table)}
           />
         ) : null}
 
@@ -883,6 +909,7 @@ export function LiveFloorsPage() {
             onSelectTable={(table) => setSelectedTableId(table.id)}
             onViewQr={(table) => setQrTableId(table.id)}
             onEditTable={handleOpenEditModal}
+            onUnpairScreen={(table) => setUnpairTarget(table)}
           />
         ) : null}
       </section>
@@ -945,6 +972,20 @@ export function LiveFloorsPage() {
           if (forceCloseTarget) forceCloseMutation.mutate(forceCloseTarget.id);
         }}
         onClose={() => setForceCloseTarget(null)}
+      />
+
+      {/* Unpair Table Screen Confirmation */}
+      <ConfirmDialog
+        open={Boolean(unpairTarget)}
+        title={`Unpair the screen on Table ${unpairTarget?.label ?? ""}?`}
+        message={`The tablet on Table ${unpairTarget?.label ?? ""} stops showing the table and returns to its setup screen within a few seconds. A staff member must sign in on it to pair it again. Sessions and orders are not affected.`}
+        confirmLabel="Unpair Screen"
+        tone="danger"
+        pending={unpairScreenMutation.isPending}
+        onConfirm={() => {
+          if (unpairTarget) unpairScreenMutation.mutate(unpairTarget.id);
+        }}
+        onClose={() => setUnpairTarget(null)}
       />
 
       {/* Delete Table Confirmation */}

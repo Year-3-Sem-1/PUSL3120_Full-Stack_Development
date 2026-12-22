@@ -1,0 +1,78 @@
+# Run from the repository root with: docker compose up --build
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: main-backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      MONGODB_URI: mongodb://mongo:27017/restora
+      APP_ORIGINS: http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:5176
+      # Local development fallback. Set JWT_SECRET in the root .env for a custom value.
+      JWT_SECRET: ${JWT_SECRET:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      TRUST_PROXY: 1
+      COOKIE_SAMESITE: lax
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+  admin:
+    build:
+      context: .
+      dockerfile: admin/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+  staff:
+    build:
+      context: .
+      dockerfile: staff/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5174:80"
+
+  customer:
+    build:
+      context: .
+      dockerfile: customer/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5175:80"
+
+  table-display:
+    build:
+      context: .
+      dockerfile: table-display/Dockerfile
+      args:
+        VITE_CUSTOMER_ORIGIN: http://localhost:5175
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - customer
+    ports:
+      - "5176:80"
+
+volumes:
+  mongo-data:
