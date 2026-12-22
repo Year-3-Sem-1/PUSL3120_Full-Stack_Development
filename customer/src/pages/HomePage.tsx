@@ -1,27 +1,35 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import logoUrl from "../assets/logo.webp";
 import heroImage from "../assets/Hero Image.jpg";
 import dineInImage from "../assets/dine in image.jpg";
 import restaurantImage from "../assets/restaurent image.avif";
 import { SiteHeader } from "../components/SiteHeader.tsx";
-import { Button, ImagePlaceholder, MenuItemCard, Modal } from "../components/ui/index.ts";
+import { Button, Modal } from "../components/ui/index.ts";
 import {
   FAQS,
-  MENU_CATEGORIES,
-  MENU_ITEMS,
   OFFERS,
   OPENING_HOURS,
   RESTAURANT,
   REVIEWS,
-  type MenuCategoryId,
+  type OpeningHour,
 } from "../data/restaurant.ts";
 import { useAuth } from "../hooks/useAuth.ts";
 import { cn } from "../utils/cn.ts";
+import {
+  buildOpeningHours,
+  getTodayIndex,
+  WEEKDAY_ORDER,
+  type WeeklyWindow,
+} from "../utils/hours.ts";
+
+interface PublicSettingsResponse {
+  name: string;
+  timezone: string;
+  bookingHours: WeeklyWindow[];
+}
 
 const CURRENT_YEAR = new Date().getFullYear();
-const TODAY_INDEX = new Date().getDay();
-const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
 function SectionHeading({ eyebrow, title, action }: { eyebrow: string; title: string; action?: ReactNode }) {
   return (
@@ -96,21 +104,34 @@ export function HomePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [category, setCategory] = useState<MenuCategoryId | "all">("all");
   const [reservationsOpen, setReservationsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [openingHours, setOpeningHours] = useState<OpeningHour[]>(OPENING_HOURS);
+  const [todayIndex, setTodayIndex] = useState<number>(() => new Date().getDay());
 
-  const visibleItems = useMemo(
-    () => MENU_ITEMS.filter((item) => category === "all" || item.category === category),
-    [category],
-  );
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadHours() {
+      try {
+        const response = await fetch("/api/settings", {
+          credentials: "omit",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as PublicSettingsResponse;
+        setTodayIndex(getTodayIndex(data.timezone));
+        if (Array.isArray(data.bookingHours) && data.bookingHours.length > 0) {
+          setOpeningHours(buildOpeningHours(data.bookingHours));
+        }
+      } catch {
+      }
+    }
+    void loadHours();
+    return () => controller.abort();
+  }, []);
 
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-
-  const pickCategory = (id: MenuCategoryId | "all") => {
-    setCategory(id);
-    scrollTo("menu");
-  };
 
   const signInPrompt = (message: string, close: () => void) => (
     <div className="surface-muted rounded-2xl p-4">
@@ -155,73 +176,6 @@ export function HomePage() {
               </div>
             </div>
           </div>
-        </section>
-
-        
-        <section className="mx-auto mt-12 w-full max-w-6xl px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="Categories">
-          <SectionHeading eyebrow="Browse" title="Popular Categories" />
-          <div className="-mx-4 mt-6 flex gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-4 sm:overflow-visible sm:px-0">
-            {MENU_CATEGORIES.map((item) => {
-              const active = category === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => pickCategory(active ? "all" : item.id)}
-                  aria-pressed={active}
-                  className={cn(
-                    "surface-card shadow-soft group w-36 shrink-0 overflow-hidden p-2 text-left transition-all duration-200 hover:-translate-y-0.5 sm:w-auto",
-                    active && "border-primary ring-primary ring-2",
-                  )}
-                >
-                  <div className="aspect-[4/3] w-full overflow-hidden rounded-2xl">
-                    {item.imageUrl ? (
-                      <img src={item.imageUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
-                    ) : (
-                      <ImagePlaceholder label="Photo" />
-                    )}
-                  </div>
-                  <p className="text-heading px-1.5 pt-2.5 pb-1 text-sm font-extrabold">{item.label}</p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        
-        <section id="menu" className="mx-auto mt-12 w-full max-w-6xl scroll-mt-24 px-4 sm:mt-16 sm:px-6 lg:px-8" aria-label="Menu">
-          <SectionHeading
-            eyebrow={category === "all" ? "Our Menu" : "Filtered"}
-            title={category === "all" ? "Popular Dishes" : (MENU_CATEGORIES.find((c) => c.id === category)?.label ?? "Menu")}
-            action={
-              category !== "all" ? (
-                <button type="button" onClick={() => setCategory("all")} className="btn btn-secondary btn-sm shrink-0">
-                  Clear filters
-                </button>
-              ) : undefined
-            }
-          />
-
-          {visibleItems.length === 0 ? (
-            <div className="surface-muted mt-6 rounded-2xl p-8 text-center">
-              <p className="text-heading text-sm font-extrabold">No dishes in this category</p>
-              <p className="text-secondary mt-1 text-xs">Clear the filter to see the full menu.</p>
-            </div>
-          ) : (
-            <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {visibleItems.map((item) => (
-                <MenuItemCard
-                  key={item.id}
-                  title={item.title}
-                  description={item.description}
-                  price={item.price}
-                  dietary={item.dietary}
-                  imageUrl={item.imageUrl}
-                  category={MENU_CATEGORIES.find((c) => c.id === item.category)?.label ?? ""}
-                />
-              ))}
-            </div>
-          )}
         </section>
 
         
@@ -293,9 +247,9 @@ export function HomePage() {
 
                 <ul className="mt-6 space-y-1.5">
                   {WEEKDAY_ORDER.map((dayIdx) => {
-                    const entry = OPENING_HOURS[dayIdx];
+                    const entry = openingHours[dayIdx];
                     if (!entry) return null;
-                    const today = dayIdx === TODAY_INDEX;
+                    const today = dayIdx === todayIndex;
                     return (
                       <li
                         key={entry.day}
@@ -458,7 +412,15 @@ export function HomePage() {
                   <li key={id}>
                     <button
                       type="button"
-                      onClick={() => (id === "home" ? window.scrollTo({ top: 0, behavior: "smooth" }) : scrollTo(id))}
+                      onClick={() => {
+                        if (id === "home") {
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        } else if (id === "menu") {
+                          navigate("/menu");
+                        } else {
+                          scrollTo(id);
+                        }
+                      }}
                       className="text-inverse-75 hover:text-inverse transition-colors"
                     >
                       {label}
