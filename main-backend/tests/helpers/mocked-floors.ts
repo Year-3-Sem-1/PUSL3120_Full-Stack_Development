@@ -259,7 +259,10 @@ const testConfig = {
   cookieSameSite: 'lax' as const,
 };
 
-export const app = createApp(testConfig);
+export const app = createApp(testConfig, {
+  sendMailRequired: jest.fn(async () => 'test-mail'),
+  sendMailBackground: jest.fn(),
+});
 
 export function makeTable(overrides: Partial<Record<string, unknown>> = {}) {
   const doc: Record<string, unknown> = {

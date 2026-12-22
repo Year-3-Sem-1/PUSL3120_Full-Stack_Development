@@ -585,9 +585,6 @@ export function DashboardPage() {
               A quick read on the identity, token, and refresh chain protecting this console.
             </p>
           </div>
-          <Link to="/session" className="btn btn-secondary btn-sm">
-            Manage session security
-          </Link>
         </div>
 
         <div className="mt-5 grid gap-3 md:grid-cols-3">
@@ -631,9 +628,6 @@ export function DashboardPage() {
             <p className="text-secondary mt-1 text-xs leading-5">
               Each browser holds an independent 7-day refresh chain with a HttpOnly cookie.
             </p>
-            <Link to="/session" className="text-heading mt-2 inline-flex text-xs font-extrabold underline underline-offset-4">
-              Review active devices
-            </Link>
           </div>
         </div>
       </section>

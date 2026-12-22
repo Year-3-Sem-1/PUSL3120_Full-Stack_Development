@@ -8,7 +8,6 @@ import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { LiveFloorsPage } from "./pages/LiveFloorsPage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
 import { MenuPage } from "./pages/MenuPage.tsx";
-import { SessionPage } from "./pages/SessionPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { StaffPage } from "./pages/StaffPage.tsx";
 import { ProtectedRoute } from "./routes/ProtectedRoute.tsx";
@@ -38,7 +37,6 @@ export function App() {
                 <Route path="/live-floors" element={<LiveFloorsPage />} />
                 <Route path="/staff" element={<StaffPage />} />
                 <Route path="/customers" element={<CustomersPage />} />
-                <Route path="/session" element={<SessionPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
             </Route>

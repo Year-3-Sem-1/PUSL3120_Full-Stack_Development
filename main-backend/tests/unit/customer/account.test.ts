@@ -1,5 +1,5 @@
 import { publicCustomerUser } from '../../../src/services/auth.js';
-import { registration } from '../../../src/validators/auth.js';
+import { emailVerification, registration, resendVerification } from '../../../src/validators/auth.js';
 
 const validPassword = 'CorrectHorse9Battery'; // 20 characters: lower, upper, digit
 
@@ -105,6 +105,32 @@ describe('registration schema', () => {
     expect(unknownField.success).toBe(false);
     expect(invalidEmail.success).toBe(false);
     expect(missingName.success).toBe(false);
+  });
+});
+
+describe('email verification schemas', () => {
+  it('normalizes email and accepts a six-digit code', () => {
+    const result = emailVerification.safeParse({ email: '  NIMAL@Example.COM ', otp: ' 012345 ' });
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data).toEqual({ email: 'nimal@example.com', otp: '012345' });
+  });
+
+  it.each(['12345', '1234567', 'abcdef', '12 345'])('rejects an invalid OTP format: %s', (otp) => {
+    const result = emailVerification.safeParse({ email: 'nimal@example.com', otp });
+
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(passwordPaths(result.error)).toContain('otp');
+  });
+
+  it('rejects unknown fields on verification and resend payloads', () => {
+    expect(emailVerification.safeParse({ email: 'nimal@example.com', otp: '123456', extra: true }).success).toBe(
+      false,
+    );
+    expect(resendVerification.safeParse({ email: 'nimal@example.com', extra: true }).success).toBe(false);
+    expect(resendVerification.safeParse({ email: 'not-an-email' }).success).toBe(false);
   });
 });
 

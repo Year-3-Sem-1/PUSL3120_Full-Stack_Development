@@ -20,7 +20,7 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 
 interface LoginLocationState {
   registeredEmail?: string;
-  justRegistered?: boolean;
+  emailVerified?: boolean;
   from?: string;
 }
 
@@ -30,7 +30,7 @@ export function LoginPage() {
   const location = useLocation();
   const state = location.state as LoginLocationState | null;
   const registeredEmail = typeof state?.registeredEmail === "string" ? state.registeredEmail : "";
-  const justRegistered = state?.justRegistered === true;
+  const emailVerified = state?.emailVerified === true;
   const redirectTo = typeof state?.from === "string" && state.from.startsWith("/") ? state.from : "/";
 
   const [serverError, setServerError] = useState<string | null>(null);
@@ -66,6 +66,14 @@ export function LoginPage() {
       });
       navigate(redirectTo, { replace: true });
     } catch (error) {
+      if (error instanceof ApiError && error.code === "EMAIL_NOT_VERIFIED") {
+        toast.info("Verify your email address to continue.", {
+          description: "Enter the 6-digit code we emailed you when you signed up.",
+        });
+        navigate("/verify-email", { replace: true, state: { email: values.email.trim() } });
+        return;
+      }
+
       let message = "We could not reach the Restora server. Check your connection and try again.";
       if (error instanceof ApiError) {
         message = describeApiError(error.code, "We could not sign you in. Please try again.");
@@ -84,11 +92,6 @@ export function LoginPage() {
       eyebrow="Customer access"
       asideTitle="Your table, one sign-in away."
       asideCopy="Sign in to keep your orders, bookings, and contact details in one place."
-      points={[
-        "The refresh token is stored in an HttpOnly cookie that JavaScript cannot read.",
-        "Your access token lives in this tab's memory only, never in local storage.",
-        "Customer sessions never mix with admin or kitchen accounts in the same browser.",
-      ]}
       footer={
         <p className="text-secondary text-center text-xs leading-5">
           New to Restora?{" "}
@@ -110,9 +113,9 @@ export function LoginPage() {
         Enter the email and password for your Restora customer account.
       </p>
 
-      {justRegistered ? (
+      {emailVerified ? (
         <div role="status" className="alert alert-success mt-6">
-          <p className="text-sm font-extrabold">Account created</p>
+          <p className="text-sm font-extrabold">Email verified</p>
           <p className="mt-1 text-xs leading-5">Sign in with your new customer account to continue.</p>
         </div>
       ) : null}

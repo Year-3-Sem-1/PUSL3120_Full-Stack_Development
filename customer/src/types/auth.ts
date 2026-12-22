@@ -18,6 +18,7 @@ export interface AuthSessionResponse {
 /** Response of `POST /api/auth/register` (201). */
 export interface RegisterResult {
   user: PublicUser;
+  requiresVerification: boolean;
 }
 
 export interface RegisterInput {
@@ -25,4 +26,9 @@ export interface RegisterInput {
   email: string;
   phone?: string;
   password: string;
+}
+
+export interface VerifyOtpInput {
+  email: string;
+  otp: string;
 }

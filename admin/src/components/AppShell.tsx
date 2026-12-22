@@ -11,8 +11,7 @@ const navItems = [
   { to: "/menu", code: "02", label: "Menu Catalog", caption: "Dishes and pricing" },
   { to: "/staff", code: "03", label: "Staff & admins", caption: "Access and roles" },
   { to: "/customers", code: "04", label: "Customers", caption: "Profiles and status" },
-  { to: "/session", code: "05", label: "Session & JWT", caption: "Token security" },
-  { to: "/settings", code: "06", label: "Settings", caption: "Timers and hours" },
+  { to: "/settings", code: "05", label: "Settings", caption: "Timers and hours" },
   { to: "/live-floors", code: "06", label: "Live floors & tables", caption: "Halls and live tables" },
 ];
 
@@ -36,11 +35,6 @@ const routeTitles: Record<string, { title: string; subtitle: string; section: st
     title: "Customer accounts",
     subtitle: "Review customer profiles, update no-show counts, and control access.",
     section: "Customers",
-  },
-  "/session": {
-    title: "Session & JWT security",
-    subtitle: "Inspect token claims, rotate refresh sessions, and audit active devices.",
-    section: "Security",
   },
   "/settings": {
     title: "Restaurant settings",

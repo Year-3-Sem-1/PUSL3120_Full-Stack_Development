@@ -64,12 +64,12 @@ export function SignupPage() {
         phone: values.phone.trim() || undefined,
         password: values.password,
       });
-      toast.success("Account created.", {
-        description: "Sign in with your new customer account to continue.",
+      toast.success("Verification code sent.", {
+        description: `Enter the 6-digit code we sent to ${values.email.trim()}.`,
       });
-      navigate("/login", {
+      navigate("/verify-email", {
         replace: true,
-        state: { registeredEmail: values.email.trim(), justRegistered: true },
+        state: { email: values.email.trim() },
       });
     } catch (error) {
       if (!(error instanceof ApiError)) {
@@ -102,11 +102,6 @@ export function SignupPage() {
       eyebrow="Create your account"
       asideTitle="One account for every visit."
       asideCopy="Save your details once, then order and book faster whenever you visit Restora."
-      points={[
-        "Passwords need at least 12 characters, upper and lower case letters, and a number.",
-        "Your phone number is optional, but it helps the team reach you about a table.",
-        "Your refresh token stays in an HttpOnly cookie and never touches JavaScript storage.",
-      ]}
       footer={
         <p className="text-secondary text-center text-xs leading-5">
           Already have an account?{" "}
@@ -123,7 +118,7 @@ export function SignupPage() {
 
       <h2 className="text-heading mt-4 text-3xl font-extrabold tracking-tight">Create your account</h2>
       <p className="text-secondary mt-2 text-sm leading-6">
-        Use a valid email address. You will sign in with it after your account is created.
+        Use a valid email address. We will send you a 6-digit code to verify your account before you sign in.
       </p>
 
       {serverError ? (

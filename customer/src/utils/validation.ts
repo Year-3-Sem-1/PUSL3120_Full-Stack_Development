@@ -47,6 +47,11 @@ export const loginPasswordField = z
   .min(1, "Enter your password.")
   .refine((value) => utf8ByteLength(value) <= 72, "Use 72 UTF-8 bytes or fewer.");
 
+export const otpField = z
+  .string()
+  .trim()
+  .regex(/^\d{6}$/, "Enter the 6-digit code from your email.");
+
 export interface PasswordStrength {
   score: number;
   label: string;

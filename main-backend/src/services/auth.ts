@@ -1,7 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import mongoose, { Types } from 'mongoose';
 import type { AppConfig } from '../config/env.js';
+import type { Mailer } from '../mail/mailer.js';
+import { signupOtpEmail } from '../mail/templates/signup-otp.js';
 import { Customer, User, type CustomerData, type Role, type StaffRole, type UserData } from '../model/accounts.js';
 import { accountTypes, RefreshToken, type AccountType } from '../model/refresh-token.js';
 import { HttpError, isDuplicateKey } from '../utils/http-error.js';
@@ -16,9 +18,29 @@ const refreshPattern = /^[A-Za-z0-9_-]{43}$/;
 // rotated-token replay as compromise and revoking the whole session family.
 const reuseGraceMs = 30_000;
 
+const otpLifetimeMs = 10 * 60_000;
+const otpResendCooldownMs = 60_000;
+const otpMaxAttempts = 5;
+
 const newToken = () => randomBytes(32).toString('base64url');
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 const authError = () => new HttpError(401, 'AUTHENTICATION_REQUIRED');
+
+const createOtp = () => randomInt(0, 1_000_000).toString().padStart(6, '0');
+const hashOtp = (email: string, otp: string) => createHash('sha256').update(`${email}:${otp}`).digest('hex');
+function otpMatches(storedHash: string | null | undefined, email: string, otp: string) {
+  if (!storedHash) return false;
+  const stored = Buffer.from(storedHash, 'hex');
+  const candidate = Buffer.from(hashOtp(email, otp), 'hex');
+  return stored.length === candidate.length && timingSafeEqual(stored, candidate);
+}
+
+function signupOtpMessage(name: string, email: string, otp: string) {
+  return {
+    to: email,
+    ...signupOtpEmail({ name, otp, expiresInMinutes: otpLifetimeMs / 60_000 }),
+  };
+}
 
 type SessionMetadata = { userAgent?: string | null; ipAddress?: string | null };
 
@@ -72,27 +94,159 @@ export function publicCustomerUser(
   };
 }
 
-export async function createCustomerAccount(input: {
-  name: string;
-  email: string;
-  phone?: string | null;
-  password: string;
-}) {
+export async function createCustomerAccount(
+  input: {
+    name: string;
+    email: string;
+    phone?: string | null;
+    password: string;
+  },
+  mailer: Mailer,
+) {
   const existingStaff = await User.exists({ email: input.email }).exec();
   if (existingStaff) throw new HttpError(409, 'EMAIL_IN_USE');
 
   const passwordHash = await hashPassword(input.password);
-  try {
-    const customer = await Customer.create({
-      name: input.name,
-      email: input.email,
-      phone: input.phone ?? null,
-      passwordHash,
-    });
-    return publicCustomerUser(customer);
-  } catch (error) {
+  const otp = createOtp();
+  const now = new Date();
+  const customer = await Customer.create({
+    name: input.name,
+    email: input.email,
+    phone: input.phone ?? null,
+    passwordHash,
+    emailVerifiedAt: null,
+    verificationOtpHash: hashOtp(input.email, otp),
+    verificationOtpExpiresAt: new Date(now.getTime() + otpLifetimeMs),
+    verificationOtpAttempts: 0,
+    verificationOtpLastSentAt: now,
+  }).catch((error: unknown) => {
     if (isDuplicateKey(error)) throw new HttpError(409, 'EMAIL_IN_USE');
     throw error;
+  });
+
+  try {
+    await mailer.sendMailRequired(signupOtpMessage(customer.name, customer.email, otp), {
+      type: 'signup-otp',
+      customerId: customer._id.toString(),
+    });
+  } catch {
+    // A failed verification email leaves no usable account behind, so the
+    // customer can retry registration with the same email address.
+    await Customer.deleteOne({ _id: customer._id })
+      .exec()
+      .catch(() => undefined);
+    throw new HttpError(503, 'EMAIL_DELIVERY_FAILED');
+  }
+
+  return { user: publicCustomerUser(customer), requiresVerification: true };
+}
+
+export async function verifyCustomerEmail(input: { email: string; otp: string }) {
+  const customer = await Customer.findOne({ email: input.email })
+    .select('+verificationOtpHash +verificationOtpExpiresAt +verificationOtpAttempts')
+    .exec();
+  if (!customer) throw new HttpError(400, 'INVALID_OTP');
+  if (customer.emailVerifiedAt) throw new HttpError(409, 'EMAIL_ALREADY_VERIFIED');
+
+  if (customer.verificationOtpAttempts >= otpMaxAttempts) {
+    throw new HttpError(429, 'OTP_ATTEMPTS_EXCEEDED');
+  }
+
+  const now = new Date();
+  if (
+    !customer.verificationOtpHash ||
+    !customer.verificationOtpExpiresAt ||
+    customer.verificationOtpExpiresAt.getTime() <= now.getTime()
+  ) {
+    throw new HttpError(400, 'OTP_EXPIRED');
+  }
+
+  if (!otpMatches(customer.verificationOtpHash, customer.email, input.otp)) {
+    const attempts = customer.verificationOtpAttempts + 1;
+    await Customer.updateOne(
+      { _id: customer._id, emailVerifiedAt: null },
+      {
+        $set: {
+          verificationOtpAttempts: attempts,
+          ...(attempts >= otpMaxAttempts ? { verificationOtpHash: null, verificationOtpExpiresAt: null } : {}),
+        },
+        $inc: { __v: 1 },
+      },
+    ).exec();
+    if (attempts >= otpMaxAttempts) throw new HttpError(429, 'OTP_ATTEMPTS_EXCEEDED');
+    throw new HttpError(400, 'INVALID_OTP');
+  }
+
+  const verified = await Customer.findOneAndUpdate(
+    { _id: customer._id, emailVerifiedAt: null },
+    {
+      $set: {
+        emailVerifiedAt: now,
+        verificationOtpHash: null,
+        verificationOtpExpiresAt: null,
+        verificationOtpAttempts: 0,
+        verificationOtpLastSentAt: null,
+      },
+      $inc: { __v: 1 },
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).exec();
+  if (!verified) throw new HttpError(409, 'EMAIL_ALREADY_VERIFIED');
+  return publicCustomerUser(verified);
+}
+
+export async function resendVerificationOtp(email: string, mailer: Mailer) {
+  const customer = await Customer.findOne({ email, emailVerifiedAt: null })
+    .select('+verificationOtpHash +verificationOtpExpiresAt +verificationOtpAttempts +verificationOtpLastSentAt')
+    .exec();
+  // Do not reveal whether an address is registered or already verified.
+  if (!customer) return;
+
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - otpResendCooldownMs);
+  const otp = createOtp();
+  const otpHash = hashOtp(customer.email, otp);
+  const previousOtp = {
+    verificationOtpHash: customer.verificationOtpHash ?? null,
+    verificationOtpExpiresAt: customer.verificationOtpExpiresAt ?? null,
+    verificationOtpAttempts: customer.verificationOtpAttempts ?? 0,
+    verificationOtpLastSentAt: customer.verificationOtpLastSentAt ?? null,
+  };
+
+  const updated = await Customer.findOneAndUpdate(
+    {
+      _id: customer._id,
+      emailVerifiedAt: null,
+      $or: [{ verificationOtpLastSentAt: null }, { verificationOtpLastSentAt: { $lte: cutoff } }],
+    },
+    {
+      $set: {
+        verificationOtpHash: otpHash,
+        verificationOtpExpiresAt: new Date(now.getTime() + otpLifetimeMs),
+        verificationOtpAttempts: 0,
+        verificationOtpLastSentAt: now,
+      },
+      $inc: { __v: 1 },
+    },
+    { returnDocument: 'after', runValidators: true },
+  ).exec();
+  if (!updated) throw new HttpError(429, 'OTP_RESEND_TOO_SOON');
+
+  try {
+    await mailer.sendMailRequired(signupOtpMessage(customer.name, customer.email, otp), {
+      type: 'resend-otp',
+      customerId: customer._id.toString(),
+    });
+  } catch {
+    // Restore the previous code and cooldown state so a failed resend leaves
+    // the customer's existing code usable and allows an immediate retry.
+    await Customer.updateOne(
+      { _id: customer._id, verificationOtpHash: otpHash },
+      { $set: previousOtp, $inc: { __v: 1 } },
+    )
+      .exec()
+      .catch(() => undefined);
+    throw new HttpError(503, 'EMAIL_DELIVERY_FAILED');
   }
 }
 
@@ -140,6 +294,7 @@ async function findActiveAccountForLogin(email: string, scope?: AccountType, rol
           passwordHash: customer.passwordHash,
           publicUser: publicCustomerUser(customer),
           id: customer._id,
+          emailVerifiedAt: customer.emailVerifiedAt,
         }
       : null;
   }
@@ -159,6 +314,7 @@ async function findActiveAccountForLogin(email: string, scope?: AccountType, rol
       passwordHash: customer.passwordHash,
       publicUser: publicCustomerUser(customer),
       id: customer._id,
+      emailVerifiedAt: customer.emailVerifiedAt,
     };
   }
   return null;
@@ -223,6 +379,9 @@ export function createAuthService(config: Pick<AppConfig, 'jwtSecret'>) {
       const account = await findActiveAccountForLogin(email, scope, roles);
       const valid = await verifyPassword(password, account?.passwordHash);
       if (!account || !valid) throw new HttpError(401, 'INVALID_CREDENTIALS');
+      if (account.accountType === 'customer' && !account.emailVerifiedAt) {
+        throw new HttpError(403, 'EMAIL_NOT_VERIFIED');
+      }
 
       const now = new Date();
       const refreshToken = newToken();

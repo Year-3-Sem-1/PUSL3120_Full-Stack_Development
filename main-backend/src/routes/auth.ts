@@ -1,12 +1,18 @@
 import { Router, type CookieOptions, type Request, type RequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { AppConfig } from '../config/env.js';
+import type { Mailer } from '../mail/mailer.js';
 import { currentUser, requireAuth } from '../middleware/authentication.js';
 import type { Role, StaffRole } from '../model/accounts.js';
 import type { AccountType } from '../model/refresh-token.js';
-import { createCustomerAccount, type AuthService } from '../services/auth.js';
+import {
+  createCustomerAccount,
+  resendVerificationOtp,
+  verifyCustomerEmail,
+  type AuthService,
+} from '../services/auth.js';
 import { HttpError } from '../utils/http-error.js';
-import { credentials, registration } from '../validators/auth.js';
+import { credentials, emailVerification, registration, resendVerification } from '../validators/auth.js';
 
 const cookieNames = {
   default: 'tt_refresh',
@@ -43,7 +49,7 @@ function sessionMetadata(request: Request) {
   return { userAgent: request.get('user-agent')?.slice(0, 512) ?? null, ipAddress: request.ip ?? null };
 }
 
-export function authRoutes(config: AppConfig, auth: AuthService) {
+export function authRoutes(config: AppConfig, auth: AuthService, mailer: Mailer) {
   const router = Router();
   const cookie: CookieOptions = {
     httpOnly: true,
@@ -77,6 +83,14 @@ export function authRoutes(config: AppConfig, auth: AuthService) {
     legacyHeaders: false,
     message: { error: 'TOO_MANY_REQUESTS' },
   });
+  // OTP verification is brute-force sensitive, so it gets its own tighter limit.
+  const verificationThrottle = rateLimit({
+    windowMs: 15 * 60_000,
+    limit: 15,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'TOO_MANY_REQUESTS' },
+  });
   // Each client calls the endpoint for its own role so a kitchen account cannot
   // sign in through the admin endpoint and vice versa. A wrong role returns the
   // same 401 as a wrong password so the response does not reveal the account.
@@ -94,8 +108,19 @@ export function authRoutes(config: AppConfig, auth: AuthService) {
   });
 
   router.post('/register', enforceOrigin, throttle, async (request, response) => {
-    const user = await createCustomerAccount(registration.parse(request.body));
-    response.status(201).json({ user });
+    const result = await createCustomerAccount(registration.parse(request.body), mailer);
+    response.status(201).json(result);
+  });
+
+  router.post('/customer/verify-otp', enforceOrigin, verificationThrottle, async (request, response) => {
+    const user = await verifyCustomerEmail(emailVerification.parse(request.body));
+    response.json({ user });
+  });
+
+  router.post('/customer/resend-otp', enforceOrigin, verificationThrottle, async (request, response) => {
+    const { email } = resendVerification.parse(request.body);
+    await resendVerificationOtp(email, mailer);
+    response.status(202).json({ status: 'sent' });
   });
 
   router.post('/login', enforceOrigin, throttle, login('default'));

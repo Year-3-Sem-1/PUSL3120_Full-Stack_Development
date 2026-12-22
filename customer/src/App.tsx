@@ -6,6 +6,7 @@ import { LoginPage } from "./pages/LoginPage.tsx";
 import { MenuPage } from "./pages/MenuPage.tsx";
 import { SignupPage } from "./pages/SignupPage.tsx";
 import { TableQrPage } from "./pages/TableQrPage.tsx";
+import { VerifyEmailPage } from "./pages/VerifyEmailPage.tsx";
 
 export function App() {
   return (
@@ -50,6 +51,7 @@ function CustomerRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/t/:slug" element={<TableQrPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

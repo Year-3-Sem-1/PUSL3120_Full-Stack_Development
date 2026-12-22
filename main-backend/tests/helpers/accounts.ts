@@ -34,7 +34,12 @@ export async function staffToken(role: 'admin' | 'kitchen' = 'kitchen') {
 /** An access token for a new customer, e.g. to prove customers are refused. */
 export async function customerToken() {
   const email = uniqueEmail('customer');
-  await Customer.create({ name: 'Nimal Perera', email, passwordHash: await hashedPassword() });
+  await Customer.create({
+    name: 'Nimal Perera',
+    email,
+    passwordHash: await hashedPassword(),
+    emailVerifiedAt: new Date(),
+  });
   const response = await request(app).post('/api/auth/customer/login').send({ email, password: PASSWORD }).expect(200);
   return response.body.accessToken as string;
 }
