@@ -1,4 +1,4 @@
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY table-display/package*.json ./
 RUN npm ci
@@ -7,7 +7,7 @@ ARG VITE_CUSTOMER_ORIGIN=http://localhost:5175
 ENV VITE_CUSTOMER_ORIGIN=$VITE_CUSTOMER_ORIGIN
 RUN npm run build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30-alpine
 COPY table-display/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
