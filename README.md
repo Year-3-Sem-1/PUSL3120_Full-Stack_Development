@@ -9,8 +9,10 @@ From the repository root, start the four frontend apps, backend API, and MongoDB
 docker compose up --build
 ```
 
-Docker Compose builds each frontend as a static Nginx container, starts the API
-and MongoDB, and keeps MongoDB data in the `mongo-data` volume. Open the apps at:
+Docker Compose builds all apps with Node.js 24 and serves each frontend through
+Nginx. It initializes a single-node MongoDB replica set, applies the backend's
+database migrations, then starts the API and frontends. MongoDB data is kept in
+the `mongo-data` volume. Open the apps at:
 
 | App | URL |
 | --- | --- |

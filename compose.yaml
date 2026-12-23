@@ -1,15 +1,37 @@
 # Run from the repository root with: docker compose up --build
 services:
   mongo:
-    image: mongo:8
+    image: mongo:8.0
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     restart: unless-stopped
     volumes:
       - mongo-data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 10s
+      test: ["CMD", "mongosh", "--quiet", "--eval", "if (db.adminCommand({ ping: 1 }).ok !== 1) quit(1)"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
+
+  mongo-init:
+    image: mongo:8.0
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["mongosh", "mongodb://mongo:27017/?directConnection=true", "--quiet", "--eval"]
+    command:
+      - |
+        try {
+          rs.status();
+        } catch (error) {
+          if (error.code !== 94) throw error;
+          rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "mongo:27017" }] });
+        }
+        const deadline = Date.now() + 60000;
+        while (!db.hello().isWritablePrimary) {
+          if (Date.now() >= deadline) throw new Error("MongoDB replica set did not elect a primary");
+          sleep(1000);
+        }
 
   backend:
     build:
@@ -19,15 +41,21 @@ services:
     environment:
       NODE_ENV: development
       PORT: 3000
-      MONGODB_URI: mongodb://mongo:27017/restora
+      MONGODB_URI: mongodb://mongo:27017/restora?replicaSet=rs0
       APP_ORIGINS: http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:5176
       # Local development fallback. Set JWT_SECRET in the root .env for a custom value.
       JWT_SECRET: ${JWT_SECRET:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       TRUST_PROXY: 1
       COOKIE_SAMESITE: lax
     depends_on:
-      mongo:
-        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    command: ["sh", "-c", "npm run db:migrate:prod && exec node dist/server.js"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
     ports:
       - "3000:3000"
 
@@ -37,7 +65,8 @@ services:
       dockerfile: admin/Dockerfile
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "5173:80"
 
@@ -47,7 +76,8 @@ services:
       dockerfile: staff/Dockerfile
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "5174:80"
 
@@ -57,7 +87,8 @@ services:
       dockerfile: customer/Dockerfile
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "5175:80"
 
@@ -69,8 +100,10 @@ services:
         VITE_CUSTOMER_ORIGIN: http://localhost:5175
     restart: unless-stopped
     depends_on:
-      - backend
-      - customer
+      backend:
+        condition: service_healthy
+      customer:
+        condition: service_started
     ports:
       - "5176:80"
 
