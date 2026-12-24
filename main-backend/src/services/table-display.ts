@@ -39,7 +39,7 @@ type TableDocument = {
   cleaningUntil?: Date | null;
 };
 
-function tableState(table: TableDocument, now = new Date()): TableDisplayState {
+export function tableState(table: TableDocument, now = new Date()): TableDisplayState {
   if (!table.isActive) return 'inactive';
   if (table.activeVisitId) return 'occupied';
   if (table.cleaningUntil && table.cleaningUntil > now) return 'cleaning';
