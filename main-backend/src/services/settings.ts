@@ -49,7 +49,7 @@ export async function getRestaurantSettings() {
     timezone: 'Asia/Colombo',
     currency: 'LKR',
     bookingHours: [],
-    defaultVisitMinutes: 90,
+    defaultVisitMinutes: 120,
     minReservationMinutes: 30,
     maxReservationMinutes: 180,
     noShowWarningMinutes: 10,

@@ -72,7 +72,7 @@ export const FAQS: FaqItem[] = [
     id: "duration",
     question: "How long is a table reservation?",
     answer:
-      "A standard dining visit is 90 minutes. Reservations can be scheduled from 30 minutes up to 3 hours depending on availability.",
+      "Each reservation is for 2 hours. Your booking must finish before we close, so please choose your start time with that in mind.",
   },
   {
     id: "party-size",
