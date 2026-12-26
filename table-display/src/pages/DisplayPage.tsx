@@ -5,12 +5,23 @@ import { ApiError, type DeviceTable, getDeviceStatus } from "../lib/api.ts";
 import { clearDevice, loadDevice } from "../lib/device-storage.ts";
 import { QRCodeSVG } from "qrcode.react";
 import { tableQrLink } from "../lib/customer-link.ts";
+import { openTableSocket } from "../lib/table-socket.ts";
 
-const pollIntervalMs = 5_000;
+// The socket reports changes at once. This slower check covers what it can't:
+// missed messages, and telling the admin app that this tablet is still online.
+const checkIntervalMs = 30_000;
+const retryMs = 5_000;
 const staffHoldMs = 1_500;
 const qrShowMs = 60_000;
 
 const tableTypeLabel = { "walk-in": "Dine-in", reservable: "Reservation" } as const;
+
+// Cleaning ends because time passes, so no message is sent. Check right after it.
+function msUntilNextCheck(table: DeviceTable) {
+  if (table.state !== "cleaning" || !table.cleaningUntil) return checkIntervalMs;
+  const msLeft = new Date(table.cleaningUntil).getTime() - Date.now();
+  return Math.min(checkIntervalMs, Math.max(1_000, msLeft + 500));
+}
 
 export function DisplayPage() {
   const [device] = useState(loadDevice);
@@ -24,16 +35,28 @@ function PairedDisplay({ deviceToken, fallbackLabel }: { deviceToken: string; fa
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let controller = new AbortController();
     let timer: number | undefined;
 
-    async function poll() {
+    async function refresh() {
+      // Drop any check already waiting or running, so an old answer can't
+      // arrive late and replace a newer one.
+      window.clearTimeout(timer);
+      controller.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      let nextCheckMs = retryMs;
+
       try {
-        const status = await getDeviceStatus(deviceToken, controller.signal);
+        const status = await getDeviceStatus(deviceToken, signal);
+        if (signal.aborted) return;
         setTable(status.table);
         setOffline(false);
+        nextCheckMs = msUntilNextCheck(status.table);
+        // Opens the line again if the server had closed or refused it.
+        if (!socket.active) socket.connect();
       } catch (caught) {
-        if (controller.signal.aborted) return;
+        if (signal.aborted) return;
         if (caught instanceof ApiError && caught.status === 401) {
           // Unpaired by an admin, or another tablet was paired to this table.
           clearDevice();
@@ -43,13 +66,15 @@ function PairedDisplay({ deviceToken, fallbackLabel }: { deviceToken: string; fa
         // Network or server trouble: keep showing the last known state.
         setOffline(true);
       }
-      timer = window.setTimeout(poll, pollIntervalMs);
+      timer = window.setTimeout(refresh, nextCheckMs);
     }
 
-    void poll();
+    const socket = openTableSocket(deviceToken, refresh);
+    void refresh();
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      socket.disconnect();
     };
   }, [deviceToken, navigate]);
 
