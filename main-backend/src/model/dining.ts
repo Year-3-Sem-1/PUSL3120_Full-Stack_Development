@@ -7,7 +7,7 @@ export type TableType = (typeof tableTypes)[number];
 export const visitTypes = ['walk-in', 'reservation'] as const;
 export type VisitType = (typeof visitTypes)[number];
 
-export const visitStatuses = ['reserved', 'seated', 'closed', 'cancelled', 'no-show'] as const;
+export const visitStatuses = ['held', 'reserved', 'seated', 'closed', 'cancelled', 'no-show'] as const;
 export type VisitStatus = (typeof visitStatuses)[number];
 
 // The tablet that stands on a table and shows its QR code. It authenticates
@@ -38,6 +38,8 @@ const diningTableSchema = new Schema(
     // null = no device paired. Pairing replaces the whole object, so the
     // previous device's token stops working at once (one device per table).
     displayDevice: { type: displayDeviceSchema, default: null },
+    // Goes up with every hold, so two holds on one table can't be saved at once.
+    holdCount: { ...integer(0), default: 0 },
   },
   options,
 );
@@ -65,6 +67,7 @@ const tableVisitSchema = new Schema(
     status: { type: String, enum: visitStatuses, default: 'reserved', required: true },
     startsAt: { type: Date, required: true },
     endsAt: { type: Date, required: true },
+    heldUntil: { type: Date, default: null },
     checkedInAt: { type: Date, default: null },
     closedAt: { type: Date, default: null },
     warningEmailSentAt: { type: Date, default: null },
@@ -83,6 +86,10 @@ tableVisitSchema.index({ tableId: 1, startsAt: 1, endsAt: 1, status: 1 });
 tableVisitSchema.index({ status: 1, startsAt: 1 });
 tableVisitSchema.index({ hostCustomerId: 1, status: 1 });
 tableVisitSchema.index({ tableId: 1 }, { unique: true, partialFilterExpression: { status: 'seated' } });
+// A customer can hold only one table at a time.
+tableVisitSchema.index({ hostCustomerId: 1 }, { unique: true, partialFilterExpression: { status: 'held' } });
+// MongoDB deletes holds by itself once their time has run out.
+tableVisitSchema.index({ heldUntil: 1 }, { expireAfterSeconds: 0, partialFilterExpression: { status: 'held' } });
 
 export type DiningTableData = InferSchemaType<typeof diningTableSchema>;
 export const DiningTable = model('DiningTable', diningTableSchema);
