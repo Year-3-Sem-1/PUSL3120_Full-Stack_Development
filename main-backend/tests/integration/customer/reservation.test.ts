@@ -30,6 +30,13 @@ const start = (token: string, tableId: string, overrides = {}) =>
 const confirm = (token: string, id: string, code: string) =>
   request(app).post(`/api/reservations/${id}/confirm`).set('Authorization', `Bearer ${token}`).send({ code });
 
+const resend = (token: string, id: string) =>
+  request(app).post(`/api/reservations/${id}/resend-code`).set('Authorization', `Bearer ${token}`);
+
+/** Pretends the last code was sent over a minute ago, so a new one is allowed. */
+const passOneMinute = (id: string) =>
+  TableVisit.updateOne({ _id: id }, { $set: { codeSentAt: new Date(Date.now() - 61_000) } }).exec();
+
 /** Signs a new customer in and holds a table, ready to enter the code. */
 async function startedReservation() {
   const customer = await signIn();
@@ -105,6 +112,90 @@ describe('starting a reservation', () => {
     // The limit is for that customer only.
     const other = await signIn();
     await start(other.token, (await createReservableTable()).id).expect(201);
+  });
+});
+
+describe('sending a new code', () => {
+  it('replaces the old code, without holding the table for longer', async () => {
+    const { email, token, id, code: oldCode } = await startedReservation();
+    const before = await TableVisit.findById(id).exec();
+    await passOneMinute(id);
+
+    await resend(token, id).expect(202);
+
+    const newCode = latestOtpFor(email);
+    expect(newCode).not.toBe(oldCode);
+    expect((await TableVisit.findById(id).exec())?.heldUntil).toEqual(before?.heldUntil);
+    await confirm(token, id, oldCode).expect(400);
+    await confirm(token, id, newCode).expect(200);
+  });
+
+  it('gives 5 new tries after too many wrong codes', async () => {
+    const { email, token, id, wrongCode } = await startedReservation();
+    for (let count = 0; count < 5; count += 1) await confirm(token, id, wrongCode).expect(400);
+    await confirm(token, id, wrongCode).expect(429);
+    await passOneMinute(id);
+
+    await resend(token, id).expect(202);
+
+    await confirm(token, id, latestOtpFor(email)).expect(200);
+  });
+
+  it('makes the customer wait a minute between codes', async () => {
+    const { token, id, code } = await startedReservation();
+
+    const { body } = await resend(token, id).expect(429);
+
+    expect(body.error).toBe('OTP_RESEND_TOO_SOON');
+    expect(sentEmails).toHaveLength(1);
+    await confirm(token, id, code).expect(200);
+  });
+
+  it('sends one email when the button is pressed several times at once', async () => {
+    const { token, id } = await startedReservation();
+    await passOneMinute(id);
+
+    const responses = await Promise.all(Array.from({ length: 5 }, () => resend(token, id)));
+
+    expect(responses.filter(({ status }) => status === 202)).toHaveLength(1);
+    expect(responses.filter(({ status }) => status === 429)).toHaveLength(4);
+    expect(sentEmails).toHaveLength(2);
+  });
+
+  it('keeps the old code, and allows another try, if the email cannot be sent', async () => {
+    const { token, id, code } = await startedReservation();
+    await passOneMinute(id);
+
+    mailFailures.required = true;
+    await resend(token, id).expect(503);
+    await resend(token, id).expect(503);
+
+    await confirm(token, id, code).expect(200);
+  });
+
+  it.each([
+    [3.5, 'within 3 minutes to confirm'],
+    [0.5, 'within 1 minute to confirm'],
+  ])('with %s minutes left, the email says "%s"', async (minutesLeft, expected) => {
+    const { email, token, id } = await startedReservation();
+    await passOneMinute(id);
+    const heldUntil = new Date(Date.now() + minutesLeft * 60_000);
+    await TableVisit.updateOne({ _id: id }, { $set: { heldUntil } }).exec();
+
+    await resend(token, id).expect(202);
+
+    const mail = sentEmails.filter(({ message }) => message.to === email).at(-1);
+    expect(mail?.message.text).toContain(expected);
+  });
+
+  it('refuses an expired hold and a hold of someone else', async () => {
+    const { token, id } = await startedReservation();
+    const other = await signIn();
+    await passOneMinute(id);
+
+    await resend(other.token, id).expect(410);
+    await TableVisit.updateOne({ _id: id }, { $set: { heldUntil: new Date(Date.now() - 1) } }).exec();
+    await resend(token, id).expect(410);
   });
 });
 

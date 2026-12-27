@@ -4,7 +4,7 @@ import type { Mailer } from '../mail/mailer.js';
 import { reservationCodeEmail } from '../mail/templates/reservation-code.js';
 import { DiningTable, TableVisit } from '../model/dining.js';
 import { HttpError } from '../utils/http-error.js';
-import { createOtp, hashOtp, otpMatches, otpMaxAttempts } from './auth.js';
+import { createOtp, hashOtp, otpMatches, otpMaxAttempts, otpResendCooldownMs } from './auth.js';
 import { bookingsClash, fitsBookingHours } from './booking-rules.js';
 import { getRestaurantSettings } from './settings.js';
 
@@ -74,6 +74,7 @@ export async function holdTable(input: HoldInput, now = new Date()) {
           status: 'held',
           heldUntil: addMinutes(now, holdMinutes),
           codeHash: input.codeHash,
+          codeSentAt: now,
           ...visit,
         },
       ],
@@ -83,41 +84,88 @@ export async function holdTable(input: HoldInput, now = new Date()) {
   });
 }
 
+type Customer = { id: string; name: string; email: string };
+
+async function emailCode(
+  customer: Customer,
+  visit: { id: string; startsAt: Date; partySize: number },
+  code: string,
+  expiresInMinutes: number,
+  mailer: Mailer,
+) {
+  const { timezone } = await getRestaurantSettings();
+  const { startsAt, partySize } = visit;
+  await mailer.sendMailRequired(
+    {
+      to: customer.email,
+      ...reservationCodeEmail({ name: customer.name, code, startsAt, partySize, timezone, expiresInMinutes }),
+    },
+    { type: 'reservation-code', visitId: visit.id },
+  );
+}
+
+/** Matches this customer's hold, as long as its time hasn't run out. */
+const activeHold = (visitId: string, customerId: string, now: Date) => ({
+  _id: visitId,
+  hostCustomerId: customerId,
+  status: 'held' as const,
+  heldUntil: { $gt: now },
+});
+
 /** Holds a table and emails the customer the code that confirms the booking. */
 export async function startReservation(
-  input: {
-    tableId: string;
-    customer: { id: string; name: string; email: string };
-    partySize: number;
-    startsAt: Date;
-  },
+  input: { tableId: string; customer: Customer; partySize: number; startsAt: Date },
   mailer: Mailer,
 ) {
   const code = createOtp();
   const held = await holdTable({ ...input, codeHash: hashOtp(input.customer.email, code) });
 
   try {
-    const { timezone } = await getRestaurantSettings();
-    await mailer.sendMailRequired(
-      {
-        to: input.customer.email,
-        ...reservationCodeEmail({
-          name: input.customer.name,
-          code,
-          startsAt: held.startsAt,
-          partySize: held.partySize,
-          timezone,
-          expiresInMinutes: holdMinutes,
-        }),
-      },
-      { type: 'reservation-code', visitId: held.id },
-    );
+    await emailCode(input.customer, held, code, holdMinutes, mailer);
   } catch {
     await TableVisit.deleteOne({ _id: held._id, status: 'held' }).exec();
     throw new HttpError(503, 'EMAIL_DELIVERY_FAILED');
   }
 
   return { id: held.id, startsAt: held.startsAt, endsAt: held.endsAt, heldUntil: held.heldUntil };
+}
+
+/** Emails a new code for a held table. The old code stops working, but the hold is not made longer. */
+export async function resendReservationCode(input: { visitId: string; customer: Customer }, mailer: Mailer) {
+  if (!mongoose.isObjectIdOrHexString(input.visitId)) throw new HttpError(400, 'INVALID_ID');
+  const now = new Date();
+  const myHold = activeHold(input.visitId, input.customer.id, now);
+  const code = createOtp();
+  const codeHash = hashOtp(input.customer.email, code);
+
+  // Checking the last send time and saving the new code happen in one step, so
+  // pressing the button twice quickly sends only one email. This returns the
+  // hold as it was before, in case the old code has to be put back.
+  const before = await TableVisit.findOneAndUpdate(
+    { ...myHold, codeSentAt: { $lte: new Date(now.getTime() - otpResendCooldownMs) } },
+    { $set: { codeHash, codeAttempts: 0, codeSentAt: now } },
+    { returnDocument: 'before' },
+  )
+    .select('+codeHash')
+    .exec();
+  if (!before?.heldUntil) {
+    if (await TableVisit.exists(myHold).exec()) throw new HttpError(429, 'OTP_RESEND_TOO_SOON');
+    throw new HttpError(410, 'HOLD_EXPIRED');
+  }
+
+  try {
+    // Round down, so the email never promises more time than is left.
+    const minutesLeft = Math.floor((before.heldUntil.getTime() - now.getTime()) / 60_000);
+    await emailCode(input.customer, before, code, Math.max(1, minutesLeft), mailer);
+  } catch {
+    // The new code never arrived, so let the customer keep using the old one.
+    const { codeHash: oldHash, codeAttempts, codeSentAt } = before;
+    await TableVisit.updateOne(
+      { _id: before._id, codeHash },
+      { $set: { codeHash: oldHash, codeAttempts, codeSentAt } },
+    ).exec();
+    throw new HttpError(503, 'EMAIL_DELIVERY_FAILED');
+  }
 }
 
 /** Turns a held table into a real booking if the code is right. */
@@ -127,13 +175,7 @@ export async function confirmReservation(input: {
   code: string;
 }) {
   if (!mongoose.isObjectIdOrHexString(input.visitId)) throw new HttpError(400, 'INVALID_ID');
-  const now = new Date();
-  const myHold = {
-    _id: input.visitId,
-    hostCustomerId: input.customer.id,
-    status: 'held' as const,
-    heldUntil: { $gt: now },
-  };
+  const myHold = activeHold(input.visitId, input.customer.id, new Date());
 
   const held = await TableVisit.findOneAndUpdate(
     { ...myHold, codeAttempts: { $lt: otpMaxAttempts } },

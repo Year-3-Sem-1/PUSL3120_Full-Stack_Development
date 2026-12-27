@@ -21,10 +21,11 @@ export function reservationCodeEmail(input: ReservationCodeEmailInput): Pick<Mai
     minute: '2-digit',
   }).format(input.startsAt);
   const guests = input.partySize === 1 ? '1 guest' : `${input.partySize} guests`;
+  const minutes = input.expiresInMinutes === 1 ? '1 minute' : `${input.expiresInMinutes} minutes`;
 
   const greeting = `Hi ${firstName},`;
   const booking = `We are holding a table for ${guests} on ${when}.`;
-  const expiry = `Enter this code within ${input.expiresInMinutes} minutes to confirm your booking. Do not share it with anyone.`;
+  const expiry = `Enter this code within ${minutes} to confirm your booking. Do not share it with anyone.`;
   const ignore = 'If you did not make this booking, you can ignore this email and the table will be released.';
 
   return {

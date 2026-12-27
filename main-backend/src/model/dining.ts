@@ -65,6 +65,7 @@ const tableVisitSchema = new Schema(
     heldUntil: { type: Date, default: null },
     codeHash: { ...digest, default: null },
     codeAttempts: { ...integer(0), default: 0 },
+    codeSentAt: { type: Date, default: null },
     checkedInAt: { type: Date, default: null },
     closedAt: { type: Date, default: null },
     warningEmailSentAt: { type: Date, default: null },

@@ -19,7 +19,7 @@ const refreshPattern = /^[A-Za-z0-9_-]{43}$/;
 const reuseGraceMs = 30_000;
 
 const otpLifetimeMs = 10 * 60_000;
-const otpResendCooldownMs = 60_000;
+export const otpResendCooldownMs = 60_000;
 export const otpMaxAttempts = 5;
 
 const newToken = () => randomBytes(32).toString('base64url');

@@ -4,7 +4,7 @@ import type { Mailer } from '../mail/mailer.js';
 import { currentUser, requireAuth } from '../middleware/authentication.js';
 import { requireRoles } from '../middleware/authorization.js';
 import type { AuthService } from '../services/auth.js';
-import { confirmReservation, startReservation } from '../services/reservations.js';
+import { confirmReservation, resendReservationCode, startReservation } from '../services/reservations.js';
 import { confirmReservationSchema, startReservationSchema } from '../validators/reservations.js';
 
 // Routes customers use to book a table from the website.
@@ -26,6 +26,11 @@ export function reservationRoutes(auth: AuthService, mailer: Mailer) {
     const input = startReservationSchema.parse(request.body);
     const reservation = await startReservation({ ...input, customer: currentUser(request) }, mailer);
     response.status(201).json({ reservation });
+  });
+
+  router.post('/:id/resend-code', async (request, response) => {
+    await resendReservationCode({ visitId: String(request.params.id), customer: currentUser(request) }, mailer);
+    response.status(202).json({ status: 'sent' });
   });
 
   router.post('/:id/confirm', async (request, response) => {
