@@ -20,7 +20,8 @@ const newCustomer = (name = 'Nimal Perera') => ({ id: new mongoose.Types.ObjectI
 const createReservableTable = (overrides = {}) => createTable({ tableType: 'reservable', ...overrides });
 
 function hold(tableId: string, overrides: Partial<Parameters<typeof holdTable>[0]> = {}, when = now) {
-  return holdTable({ tableId, customer: newCustomer(), partySize: 2, startsAt: at('19:00'), ...overrides }, when);
+  const booking = { customer: newCustomer(), partySize: 2, startsAt: at('19:00'), codeHash: 'a'.repeat(64) };
+  return holdTable({ tableId, ...booking, ...overrides }, when);
 }
 
 beforeAll(async () => {

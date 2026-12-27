@@ -35,10 +35,7 @@ const diningTableSchema = new Schema(
     qrToken: { type: String, match: /^[A-Za-z0-9_-]{43}$/, default: null },
     qrTokenIssuedAt: { type: Date, default: null },
     cleaningUntil: { type: Date, default: null },
-    // null = no device paired. Pairing replaces the whole object, so the
-    // previous device's token stops working at once (one device per table).
     displayDevice: { type: displayDeviceSchema, default: null },
-    // Goes up with every hold, so two holds on one table can't be saved at once.
     holdCount: { ...integer(0), default: 0 },
   },
   options,
@@ -47,8 +44,6 @@ const diningTableSchema = new Schema(
 diningTableSchema.index({ label: 1 }, { unique: true });
 diningTableSchema.index({ qrCodeSlug: 1 }, { unique: true });
 diningTableSchema.index({ tableType: 1, isActive: 1 });
-// A sparse index would still index `displayDevice: null`, so a partial filter
-// limits the unique constraint to tables that actually have a paired device.
 diningTableSchema.index(
   { 'displayDevice.tokenHash': 1 },
   { unique: true, partialFilterExpression: { 'displayDevice.tokenHash': { $type: 'string' } } },
@@ -68,6 +63,8 @@ const tableVisitSchema = new Schema(
     startsAt: { type: Date, required: true },
     endsAt: { type: Date, required: true },
     heldUntil: { type: Date, default: null },
+    codeHash: { ...digest, default: null },
+    codeAttempts: { ...integer(0), default: 0 },
     checkedInAt: { type: Date, default: null },
     closedAt: { type: Date, default: null },
     warningEmailSentAt: { type: Date, default: null },
@@ -86,9 +83,7 @@ tableVisitSchema.index({ tableId: 1, startsAt: 1, endsAt: 1, status: 1 });
 tableVisitSchema.index({ status: 1, startsAt: 1 });
 tableVisitSchema.index({ hostCustomerId: 1, status: 1 });
 tableVisitSchema.index({ tableId: 1 }, { unique: true, partialFilterExpression: { status: 'seated' } });
-// A customer can hold only one table at a time.
 tableVisitSchema.index({ hostCustomerId: 1 }, { unique: true, partialFilterExpression: { status: 'held' } });
-// MongoDB deletes holds by itself once their time has run out.
 tableVisitSchema.index({ heldUntil: 1 }, { expireAfterSeconds: 0, partialFilterExpression: { status: 'held' } });
 
 export type DiningTableData = InferSchemaType<typeof diningTableSchema>;

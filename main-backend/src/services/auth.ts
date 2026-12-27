@@ -20,15 +20,15 @@ const reuseGraceMs = 30_000;
 
 const otpLifetimeMs = 10 * 60_000;
 const otpResendCooldownMs = 60_000;
-const otpMaxAttempts = 5;
+export const otpMaxAttempts = 5;
 
 const newToken = () => randomBytes(32).toString('base64url');
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 const authError = () => new HttpError(401, 'AUTHENTICATION_REQUIRED');
 
-const createOtp = () => randomInt(0, 1_000_000).toString().padStart(6, '0');
-const hashOtp = (email: string, otp: string) => createHash('sha256').update(`${email}:${otp}`).digest('hex');
-function otpMatches(storedHash: string | null | undefined, email: string, otp: string) {
+export const createOtp = () => randomInt(0, 1_000_000).toString().padStart(6, '0');
+export const hashOtp = (email: string, otp: string) => createHash('sha256').update(`${email}:${otp}`).digest('hex');
+export function otpMatches(storedHash: string | null | undefined, email: string, otp: string) {
   if (!storedHash) return false;
   const stored = Buffer.from(storedHash, 'hex');
   const candidate = Buffer.from(hashOtp(email, otp), 'hex');
