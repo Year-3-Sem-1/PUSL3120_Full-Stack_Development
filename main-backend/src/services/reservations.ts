@@ -5,12 +5,54 @@ import { reservationCodeEmail } from '../mail/templates/reservation-code.js';
 import { DiningTable, TableVisit } from '../model/dining.js';
 import { HttpError } from '../utils/http-error.js';
 import { createOtp, hashOtp, otpMatches, otpMaxAttempts, otpResendCooldownMs } from './auth.js';
-import { bookingsClash, fitsBookingHours } from './booking-rules.js';
+import { bookingsClash, fitsBookingHours, isTooFarAhead } from './booking-rules.js';
 import { getRestaurantSettings } from './settings.js';
 
 export const holdMinutes = 10;
 
 const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60_000);
+
+/** The start and end of a visit, if customers may book that time. */
+async function bookableVisit(startsAt: Date, now: Date) {
+  const settings = await getRestaurantSettings();
+  const visit = { startsAt, endsAt: addMinutes(startsAt, settings.defaultVisitMinutes) };
+  if (startsAt <= now) throw new HttpError(400, 'BOOKING_TIME_PASSED');
+  if (isTooFarAhead(startsAt, now, settings.timezone)) throw new HttpError(400, 'BOOKING_TOO_FAR_AHEAD');
+  if (!fitsBookingHours(visit, settings.bookingHours, settings.timezone)) {
+    throw new HttpError(400, 'OUTSIDE_BOOKING_HOURS');
+  }
+  return visit;
+}
+
+/** Tables big enough for the party that nobody else has at that time, smallest first. */
+export async function findFreeTables(
+  input: { customerId: string; startsAt: Date; partySize: number },
+  now = new Date(),
+) {
+  const visit = await bookableVisit(input.startsAt, now);
+  const tables = await DiningTable.find({
+    tableType: 'reservable',
+    isActive: true,
+    capacity: { $gte: input.partySize },
+  })
+    .sort({ capacity: 1, label: 1 })
+    .exec();
+
+  // The customer's own hold is left out: picking another table releases it.
+  const otherVisits = await TableVisit.find({
+    tableId: { $in: tables.map((table) => table._id) },
+    $or: [
+      { status: { $in: ['reserved', 'seated'] } },
+      { status: 'held', heldUntil: { $gt: now }, hostCustomerId: { $ne: input.customerId } },
+    ],
+  }).exec();
+  const clashing = otherVisits.filter((other) => bookingsClash(other, visit));
+  const takenTableIds = new Set(clashing.map((other) => String(other.tableId)));
+
+  return tables
+    .filter((table) => !takenTableIds.has(table.id))
+    .map(({ id, label, hall, capacity }) => ({ id, label, hall, capacity }));
+}
 
 type HoldInput = {
   tableId: string;
@@ -26,13 +68,7 @@ type HoldInput = {
  */
 export async function holdTable(input: HoldInput, now = new Date()) {
   if (!mongoose.isObjectIdOrHexString(input.tableId)) throw new HttpError(400, 'INVALID_ID');
-
-  const settings = await getRestaurantSettings();
-  const visit = { startsAt: input.startsAt, endsAt: addMinutes(input.startsAt, settings.defaultVisitMinutes) };
-  if (visit.startsAt <= now) throw new HttpError(400, 'BOOKING_TIME_PASSED');
-  if (!fitsBookingHours(visit, settings.bookingHours, settings.timezone)) {
-    throw new HttpError(400, 'OUTSIDE_BOOKING_HOURS');
-  }
+  const visit = await bookableVisit(input.startsAt, now);
 
   return mongoose.connection.transaction(async (transaction) => {
     // This update comes first on purpose. If two people try to hold the same

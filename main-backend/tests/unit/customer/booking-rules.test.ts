@@ -1,4 +1,4 @@
-import { bookingsClash, fitsBookingHours } from '../../../src/services/booking-rules.js';
+import { bookingsClash, fitsBookingHours, isTooFarAhead } from '../../../src/services/booking-rules.js';
 
 const timezone = 'Asia/Colombo';
 
@@ -61,5 +61,18 @@ describe('fitsBookingHours', () => {
 
   it('refuses a day we are closed', () => {
     expect(fitsBookingHours(visit('12:00', '13:30', '2026-12-29'), bookingHours, timezone)).toBe(false);
+  });
+});
+
+describe('isTooFarAhead', () => {
+  // Monday 28 December at 8 PM, so the last day is Monday 11 January.
+  const now = new Date('2026-12-28T20:00:00+05:30');
+
+  it.each([
+    ['later today', '2026-12-28T21:00:00+05:30', false],
+    ['late on the last day', '2027-01-11T23:45:00+05:30', false],
+    ['just after midnight the next day', '2027-01-12T00:00:00+05:30', true],
+  ])('%s', (_name, startsAt, expected) => {
+    expect(isTooFarAhead(new Date(startsAt), now, timezone)).toBe(expected);
   });
 });
