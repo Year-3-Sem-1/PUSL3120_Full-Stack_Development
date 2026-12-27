@@ -32,8 +32,7 @@ export async function staffToken(role: 'admin' | 'kitchen' = 'kitchen') {
 }
 
 /** An access token for a new customer, e.g. to prove customers are refused. */
-export async function customerToken() {
-  const email = uniqueEmail('customer');
+export async function customerToken(email = uniqueEmail('customer')) {
   await Customer.create({
     name: 'Nimal Perera',
     email,

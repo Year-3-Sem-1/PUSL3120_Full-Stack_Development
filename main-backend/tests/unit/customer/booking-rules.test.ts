@@ -1,0 +1,65 @@
+import { bookingsClash, fitsBookingHours } from '../../../src/services/booking-rules.js';
+
+const timezone = 'Asia/Colombo';
+
+// Monday 28 December 2026, in Sri Lankan time (+05:30).
+const visit = (start: string, end: string, date = '2026-12-28') => ({
+  startsAt: new Date(`${date}T${start}:00+05:30`),
+  endsAt: new Date(`${date}T${end}:00+05:30`),
+});
+
+describe('bookingsClash', () => {
+  const existing = visit('19:00', '20:30');
+
+  it.each([
+    ['the same time', '19:00', '20:30', true],
+    ['starting before and ending during it', '18:30', '20:00', true],
+    ['starting during it', '20:00', '21:30', true],
+    ['completely inside it', '19:15', '20:00', true],
+    ['completely around it', '18:00', '21:30', true],
+    ['ending as it starts, so there is no time to clean', '17:30', '19:00', true],
+    ['starting one minute before cleaning ends', '20:44', '22:14', true],
+    ['ending exactly 15 minutes before it', '17:15', '18:45', false],
+    ['starting exactly 15 minutes after it', '20:45', '22:15', false],
+  ])('%s', (_name, start, end, expected) => {
+    const booking = visit(start, end);
+
+    expect(bookingsClash(booking, existing)).toBe(expected);
+    // The answer must not depend on which booking came first.
+    expect(bookingsClash(existing, booking)).toBe(expected);
+  });
+
+  it('allows the same time on another day', () => {
+    expect(bookingsClash(visit('19:00', '20:30', '2026-12-29'), existing)).toBe(false);
+  });
+});
+
+describe('fitsBookingHours', () => {
+  // Monday: 11 AM to 3 PM, then 6 PM to midnight. No other day is open.
+  const bookingHours = [
+    { weekday: 1, startMinute: 11 * 60, endMinute: 15 * 60 },
+    { weekday: 1, startMinute: 18 * 60, endMinute: 24 * 60 },
+  ];
+
+  it.each([
+    ['starts as we open', '11:00', '12:30', true],
+    ['ends as we close', '13:30', '15:00', true],
+    ['starts before we open', '10:30', '12:00', false],
+    ['ends after we close', '14:00', '15:30', false],
+    ['falls in the afternoon break', '15:30', '17:00', false],
+  ])('%s', (_name, start, end, expected) => {
+    expect(fitsBookingHours(visit(start, end), bookingHours, timezone)).toBe(expected);
+  });
+
+  it('allows a visit that ends at midnight', () => {
+    const lateVisit = {
+      startsAt: new Date('2026-12-28T22:30:00+05:30'),
+      endsAt: new Date('2026-12-29T00:00:00+05:30'),
+    };
+    expect(fitsBookingHours(lateVisit, bookingHours, timezone)).toBe(true);
+  });
+
+  it('refuses a day we are closed', () => {
+    expect(fitsBookingHours(visit('12:00', '13:30', '2026-12-29'), bookingHours, timezone)).toBe(false);
+  });
+});

@@ -7,6 +7,7 @@ import { splitCustomersAndStaff } from './003-split-customers-and-staff.js';
 import { tableDisplayDevices } from './004-table-display-devices.js';
 import { tableQrTokens } from './005-table-qr-tokens.js';
 import { customerEmailVerification } from './006-customer-email-verification.js';
+import { tableHolds } from './007-table-holds.js';
 
 type Database = NonNullable<Connection['db']>;
 type MigrationRecord = { _id: string; appliedAt?: Date; startedAt?: Date; owner?: string };
@@ -18,6 +19,7 @@ const migrations = [
   tableDisplayDevices,
   tableQrTokens,
   customerEmailVerification,
+  tableHolds,
 ];
 const lockId = 'migration-lock';
 

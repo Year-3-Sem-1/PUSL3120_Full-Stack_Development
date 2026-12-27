@@ -10,6 +10,7 @@ import { authRoutes } from './routes/auth.js';
 import { publicMenuRoutes } from './routes/public-menu.js';
 import { publicSettingsRoutes } from './routes/public-settings.js';
 import { qrRoutes } from './routes/qr.js';
+import { reservationRoutes } from './routes/reservations.js';
 import { tableDisplayRoutes } from './routes/table-display.js';
 import { tableRoutes } from './routes/tables.js';
 import { createAuthService } from './services/auth.js';
@@ -39,6 +40,7 @@ export function createApp(config: AppConfig, mailer: Mailer = createMailer(confi
   app.use('/api/tables', tableRoutes(auth));
   app.use('/api/table-display', tableDisplayRoutes(auth));
   app.use('/api/qr', qrRoutes());
+  app.use('/api/reservations', reservationRoutes(auth, mailer));
   app.use((_request, response) => {
     response.status(404).json({ error: 'NOT_FOUND' });
   });
