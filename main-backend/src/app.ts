@@ -39,7 +39,7 @@ export function createApp(config: AppConfig, mailer: Mailer = createMailer(confi
   app.use('/api/admin', adminRoutes(config, auth));
   app.use('/api/tables', tableRoutes(auth));
   app.use('/api/table-display', tableDisplayRoutes(auth));
-  app.use('/api/qr', qrRoutes());
+  app.use('/api/qr', qrRoutes(auth));
   app.use('/api/reservations', reservationRoutes(auth, mailer));
   app.use((_request, response) => {
     response.status(404).json({ error: 'NOT_FOUND' });

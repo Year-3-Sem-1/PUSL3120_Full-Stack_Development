@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ApiError } from "../api/client.ts";
-import { getScannedTable, type ScannedTable } from "../api/qr.ts";
+import { getMySession, getScannedTable, type ScannedTable, type TableSession } from "../api/qr.ts";
 import logoUrl from "../assets/logo.webp";
+import { CheckIn } from "../components/CheckIn.tsx";
 import { MenuBrowser } from "../components/MenuBrowser.tsx";
 import { Button } from "../components/ui/index.ts";
 import { useAuth } from "../hooks/useAuth.ts";
+import { formatLocalTime } from "../utils/booking.ts";
 import { tableAction } from "../utils/table-qr.ts";
 
 /** The page a customer sees after scanning the QR code on a table's tablet. */
@@ -52,9 +54,31 @@ export function TablePage({ qrToken }: { qrToken: string }) {
 function TableHero({ table, qrToken }: { table: ScannedTable; qrToken: string }) {
   const { status, user } = useAuth();
   const navigate = useNavigate();
-  const { label, message } = tableAction(table);
+  const [session, setSession] = useState<TableSession | null>(null);
+  const [isCheckingIn, setIsCheckingIn] = useState(false);
+  const closeCheckIn = useCallback(() => setIsCheckingIn(false), []);
+  const { label, message } = session
+    ? { label: null, message: `You are checked in. The table is yours until ${formatLocalTime(session.endsAt)}.` }
+    : tableAction(table);
+  const customerId = user?.id;
+
+  // Finds the session again if the customer reloads the page or scans a second time.
+  useEffect(() => {
+    if (!customerId || table.state !== "occupied") return;
+    const controller = new AbortController();
+    getMySession(qrToken, controller.signal)
+      .then(setSession)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [qrToken, customerId, table.state]);
+
+  const canCheckIn = table.tableType === "reservable" && table.state === "available";
 
   const handleAction = () => {
+    if (canCheckIn) {
+      setIsCheckingIn(true);
+      return;
+    }
     if (!user) {
       navigate("/login", { state: { from: `/t/${qrToken}` } });
       return;
@@ -75,10 +99,21 @@ function TableHero({ table, qrToken }: { table: ScannedTable; qrToken: string })
           <Button size="lg" className="mt-5 w-full sm:w-auto" disabled={status === "loading"} onClick={handleAction}>
             {label}
           </Button>
-          {status === "unauthenticated" ? (
+          {status === "unauthenticated" && !canCheckIn ? (
             <p className="text-inverse mt-2 text-xs">You will be asked to log in first.</p>
           ) : null}
         </>
+      ) : null}
+      {isCheckingIn ? (
+        <CheckIn
+          qrToken={qrToken}
+          tableLabel={table.label}
+          onCheckedIn={(started) => {
+            setSession(started);
+            setIsCheckingIn(false);
+          }}
+          onClose={closeCheckIn}
+        />
       ) : null}
     </section>
   );
