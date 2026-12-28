@@ -6,8 +6,9 @@ import request from 'supertest';
 import { loadConfig } from '../../../src/config/env.js';
 import { Customer, DiningTable, RefreshToken, RestaurantSettings, TableVisit, User } from '../../../src/model/index.js';
 import { createAuthService } from '../../../src/services/auth.js';
+import { releaseNoShows } from '../../../src/services/table-sessions.js';
 import { startSockets } from '../../../src/sockets/index.js';
-import { customerToken, staffToken, uniqueEmail } from '../../helpers/accounts.js';
+import { customerToken, PASSWORD, staffToken, uniqueEmail } from '../../helpers/accounts.js';
 import { app, setUpTestApp } from '../../helpers/app.js';
 import { latestOtpFor, mailFailures } from '../../helpers/mail.js';
 import { createTable, pair } from '../../helpers/tables.js';
@@ -166,6 +167,32 @@ describe('live tables while booking', () => {
     expect(from.seen.messages).toBe(3);
     expect(to.seen.messages).toBe(1);
     expect(other.seen.messages).toBe(0);
+  });
+
+  it('tells the tablet when the customer checks in', async () => {
+    const connected = await connectedTablet({ ...reservable, qrToken: 'q'.repeat(43) });
+    const { id, token } = await book(connected.table.id);
+    await TableVisit.updateOne({ _id: id }, { $set: { startsAt: new Date() } }).exec();
+
+    await request(app)
+      .post(`/api/qr/${'q'.repeat(43)}/check-in`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ password: PASSWORD })
+      .expect(200);
+
+    await hangUp(connected);
+    expect(connected.seen.messages).toBe(3);
+  });
+
+  it('tells the tablet when nobody came', async () => {
+    const connected = await connectedTablet(reservable);
+    const { id } = await book(connected.table.id);
+    await TableVisit.updateOne({ _id: id }, { $set: { startsAt: new Date(Date.now() - 21 * 60_000) } }).exec();
+    await releaseNoShows();
+    await releaseNoShows(); // Already released, so nothing changes.
+
+    await hangUp(connected);
+    expect(connected.seen.messages).toBe(3);
   });
 
   it('says nothing when a booking is refused', async () => {
