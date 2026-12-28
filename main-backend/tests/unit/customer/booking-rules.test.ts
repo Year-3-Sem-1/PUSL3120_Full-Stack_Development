@@ -1,4 +1,4 @@
-import { bookingsClash, fitsBookingHours } from '../../../src/services/booking-rules.js';
+import { bookingDays, bookingsClash, fitsBookingHours, isTooFarAhead } from '../../../src/services/booking-rules.js';
 
 const timezone = 'Asia/Colombo';
 
@@ -61,5 +61,47 @@ describe('fitsBookingHours', () => {
 
   it('refuses a day we are closed', () => {
     expect(fitsBookingHours(visit('12:00', '13:30', '2026-12-29'), bookingHours, timezone)).toBe(false);
+  });
+});
+
+describe('isTooFarAhead', () => {
+  // Monday 28 December at 8 PM, so the last day is Monday 11 January.
+  const now = new Date('2026-12-28T20:00:00+05:30');
+
+  it.each([
+    ['later today', '2026-12-28T21:00:00+05:30', false],
+    ['late on the last day', '2027-01-11T23:45:00+05:30', false],
+    ['just after midnight the next day', '2027-01-12T00:00:00+05:30', true],
+  ])('%s', (_name, startsAt, expected) => {
+    expect(isTooFarAhead(new Date(startsAt), now, timezone)).toBe(expected);
+  });
+});
+
+describe('bookingDays', () => {
+  // Open on Mondays only, from 6 PM to 10 PM.
+  const bookingHours = [{ weekday: 1, startMinute: 18 * 60, endMinute: 22 * 60 }];
+  const daysFrom = (now: string) => bookingDays(new Date(now), 120, bookingHours, timezone);
+
+  it('lists every 15 minutes, up to two hours before closing', () => {
+    const [monday] = daysFrom('2026-12-28T09:00:00+05:30');
+
+    expect(monday.date).toBe('2026-12-28');
+    expect(monday.times).toHaveLength(9);
+    expect(monday.times[0]).toBe(new Date('2026-12-28T18:00:00+05:30').toISOString());
+    expect(monday.times[8]).toBe(new Date('2026-12-28T20:00:00+05:30').toISOString());
+  });
+
+  it('includes the same day two weeks later, but nothing after it', () => {
+    const dates = daysFrom('2026-12-28T09:00:00+05:30').map((day) => day.date);
+    expect(dates).toEqual(['2026-12-28', '2027-01-04', '2027-01-11']);
+  });
+
+  it('leaves out times that have passed, including the one that is now', () => {
+    const [monday] = daysFrom('2026-12-28T19:45:00+05:30');
+    expect(monday.times).toEqual([new Date('2026-12-28T20:00:00+05:30').toISOString()]);
+  });
+
+  it('lists nothing when no booking hours are set', () => {
+    expect(bookingDays(new Date(), 120, [], timezone)).toEqual([]);
   });
 });

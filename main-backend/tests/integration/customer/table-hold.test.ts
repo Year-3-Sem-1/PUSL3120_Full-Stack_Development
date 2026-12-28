@@ -126,6 +126,7 @@ describe('holding a table', () => {
 describe('refused holds', () => {
   it.each([
     ['a time that has passed', { startsAt: minutesFromNow(-1) }, 'BOOKING_TIME_PASSED'],
+    ['a day more than two weeks away', { startsAt: minutesFromNow(15 * 24 * 60) }, 'BOOKING_TOO_FAR_AHEAD'],
     ['a visit that ends after closing', { startsAt: at('20:30') }, 'OUTSIDE_BOOKING_HOURS'],
     ['more people than seats', { partySize: 5 }, 'PARTY_TOO_LARGE'],
   ])('refuses %s', async (_name, overrides, error) => {

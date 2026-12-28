@@ -4,8 +4,14 @@ import type { Mailer } from '../mail/mailer.js';
 import { currentUser, requireAuth } from '../middleware/authentication.js';
 import { requireRoles } from '../middleware/authorization.js';
 import type { AuthService } from '../services/auth.js';
-import { confirmReservation, resendReservationCode, startReservation } from '../services/reservations.js';
-import { confirmReservationSchema, startReservationSchema } from '../validators/reservations.js';
+import {
+  confirmReservation,
+  findFreeTables,
+  listBookingTimes,
+  resendReservationCode,
+  startReservation,
+} from '../services/reservations.js';
+import { confirmReservationSchema, freeTablesSchema, startReservationSchema } from '../validators/reservations.js';
 
 // Routes customers use to book a table from the website.
 export function reservationRoutes(auth: AuthService, mailer: Mailer) {
@@ -20,6 +26,15 @@ export function reservationRoutes(auth: AuthService, mailer: Mailer) {
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'TOO_MANY_REQUESTS' },
+  });
+
+  router.get('/times', async (_request, response) => {
+    response.json(await listBookingTimes());
+  });
+
+  router.get('/free-tables', async (request, response) => {
+    const input = freeTablesSchema.parse(request.query);
+    response.json({ tables: await findFreeTables({ ...input, customerId: currentUser(request).id }) });
   });
 
   router.post('/', startThrottle, async (request, response) => {

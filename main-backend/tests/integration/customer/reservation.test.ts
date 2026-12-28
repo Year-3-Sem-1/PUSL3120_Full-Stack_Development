@@ -211,6 +211,16 @@ describe('confirming with the code', () => {
     expect(visit).toMatchObject({ status: 'reserved', heldUntil: null, codeHash: null });
   });
 
+  it('gives the same answer when the customer has to send the code again', async () => {
+    const { token, id, code } = await startedReservation();
+    const first = await confirm(token, id, code).expect(200);
+    const second = await confirm(token, id, code).expect(200);
+    expect(second.body).toEqual(first.body);
+
+    const other = await signIn();
+    await confirm(other.token, id, code).expect(410);
+  });
+
   it('allows another try after a wrong code', async () => {
     const { token, id, code, wrongCode } = await startedReservation();
 
