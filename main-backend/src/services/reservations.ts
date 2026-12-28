@@ -3,6 +3,7 @@ import mongoose, { type ClientSession } from 'mongoose';
 import type { Mailer } from '../mail/mailer.js';
 import { reservationCodeEmail } from '../mail/templates/reservation-code.js';
 import { DiningTable, TableVisit } from '../model/dining.js';
+import { notifyTableChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
 import { createOtp, hashOtp, otpMatches, otpMaxAttempts, otpResendCooldownMs } from './auth.js';
 import { bookingDays, bookingsClash, fitsBookingHours, isTooFarAhead } from './booking-rules.js';
@@ -182,11 +183,13 @@ export async function startReservation(
 ) {
   const code = createOtp();
   const held = await holdTable({ ...input, codeHash: hashOtp(input.customer.email, code) });
+  notifyTableChanged(input.tableId);
 
   try {
     await emailCode(input.customer, held, code, holdMinutes, mailer);
   } catch {
     await TableVisit.deleteOne({ _id: held._id, status: 'held' }).exec();
+    notifyTableChanged(input.tableId);
     throw new HttpError(503, 'EMAIL_DELIVERY_FAILED');
   }
 
@@ -270,6 +273,7 @@ export async function confirmReservation(input: {
     { returnDocument: 'after' },
   ).exec();
   if (!reserved) throw new HttpError(410, 'HOLD_EXPIRED');
+  notifyTableChanged(String(reserved.tableId));
 
   return bookingSummary(reserved);
 }
@@ -312,16 +316,19 @@ export async function changeReservation(
   const myBooking = upcomingBooking(visitId, customerId, now);
   if (!(await TableVisit.exists(myBooking).exec())) throw new HttpError(409, 'BOOKING_NOT_CHANGEABLE');
 
-  return mongoose.connection.transaction(async (transaction) => {
+  const oldTableId = await mongoose.connection.transaction(async (transaction) => {
     const table = await claimTable({ tableId, customerId, partySize, changingId: visitId }, visit, now, transaction);
-    const changed = await TableVisit.findOneAndUpdate(
+    const before = await TableVisit.findOneAndUpdate(
       myBooking,
       { $set: { tableId: table._id, partySize, ...visit, warningEmailSentAt: null } },
-      { returnDocument: 'after', session: transaction },
+      { returnDocument: 'before', session: transaction },
     ).exec();
-    if (!changed) throw new HttpError(409, 'BOOKING_NOT_CHANGEABLE');
-    return bookingSummary(changed);
+    if (!before) throw new HttpError(409, 'BOOKING_NOT_CHANGEABLE');
+    return String(before.tableId);
   });
+
+  for (const id of new Set([oldTableId, tableId])) notifyTableChanged(id);
+  return bookingSummary({ id: visitId, partySize, ...visit });
 }
 
 /** Cancels a booking, which frees its table. Cancelling twice is fine. */
@@ -329,10 +336,10 @@ export async function cancelReservation(input: { visitId: string; customerId: st
   const { visitId, customerId } = input;
   if (!mongoose.isObjectIdOrHexString(visitId)) throw new HttpError(400, 'INVALID_ID');
 
-  const { matchedCount } = await TableVisit.updateOne(upcomingBooking(visitId, customerId, now), {
+  const cancelled = await TableVisit.findOneAndUpdate(upcomingBooking(visitId, customerId, now), {
     $set: { status: 'cancelled', cancelledReason: 'Cancelled by customer' },
   }).exec();
-  if (matchedCount === 1) return;
+  if (cancelled) return notifyTableChanged(String(cancelled.tableId));
 
   const isCancelled = await TableVisit.exists({ _id: visitId, hostCustomerId: customerId, status: 'cancelled' }).exec();
   if (!isCancelled) throw new HttpError(409, 'BOOKING_NOT_CHANGEABLE');

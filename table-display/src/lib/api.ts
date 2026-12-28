@@ -36,6 +36,18 @@ export interface DeviceTable {
   cleaningUntil: string | null;
 }
 
+export interface TableReservation {
+  startsAt: string;
+  timezone: string;
+}
+
+export interface DeviceStatus {
+  table: DeviceTable;
+  /** Today's current or next booking. */
+  reservation: TableReservation | null;
+  pairedAt: string;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -108,7 +120,7 @@ export async function pairDevice(accessToken: string, tableId: string, previousD
 }
 
 export async function getDeviceStatus(deviceToken: string, signal?: AbortSignal) {
-  return request<{ table: DeviceTable; pairedAt: string }>("/api/table-display/me", {
+  return request<DeviceStatus>("/api/table-display/me", {
     headers: { Authorization: `Device ${deviceToken}` },
     credentials: "omit",
     signal,

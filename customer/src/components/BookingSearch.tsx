@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { type BookingTimes, type FreeTable, getBookingTimes, getFreeTables } from "../api/reservations.ts";
-import { formatBookingDay, formatBookingTime } from "../utils/booking.ts";
+import { ApiError } from "../api/client.ts";
+import { useTableChanges } from "../hooks/useTableChanges.ts";
+import { formatBookingDay, formatBookingTime, updateTables } from "../utils/booking.ts";
 import { describeError } from "../utils/format.ts";
 import { Message } from "./BookingPage.tsx";
 import { Badge, Button } from "./ui/index.ts";
@@ -39,6 +41,7 @@ export function BookingSearch({ initial, current, onChoose }: BookingSearchProps
   const [partySize, setPartySize] = useState(initial?.partySize ?? 2);
   const [choosingId, setChoosingId] = useState<string | null>(null);
   const [failedChoices, setFailedChoices] = useState(0);
+  const tableChanges = useTableChanges();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -139,6 +142,7 @@ export function BookingSearch({ initial, current, onChoose }: BookingSearchProps
           startsAt={selectedTime}
           partySize={partySize}
           current={current}
+          tableChanges={tableChanges}
           choosingId={choosingId}
           onChoose={(table) => void chooseTable(table)}
         />
@@ -153,28 +157,35 @@ interface FreeTablesProps {
   startsAt: string;
   partySize: number;
   current?: CurrentBooking;
+  tableChanges: number;
   choosingId: string | null;
   onChoose: (table: FreeTable) => void;
 }
 
-function FreeTables({ startsAt, partySize, current, choosingId, onChoose }: FreeTablesProps) {
-  const [tables, setTables] = useState<FreeTable[] | null>(null);
+function FreeTables({ startsAt, partySize, current, tableChanges, choosingId, onChoose }: FreeTablesProps) {
+  const [tables, setTables] = useState<(FreeTable & { isTaken: boolean })[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const changingId = current?.id;
 
   useEffect(() => {
     const controller = new AbortController();
     getFreeTables({ startsAt, partySize, changingId }, controller.signal)
-      .then(setTables)
+      .then((free) => {
+        setTables((shown) => updateTables(shown ?? [], free));
+        setError(null);
+      })
       .catch((caught: unknown) => {
-        if (!controller.signal.aborted) setError(describeError(caught));
+        if (controller.signal.aborted) return;
+        // If only an update failed because the connection dropped, keep the list.
+        const isRefused = caught instanceof ApiError && caught.status < 500;
+        setTables((shown) => (isRefused ? null : shown));
+        setError(describeError(caught));
       });
     return () => controller.abort();
-  }, [startsAt, partySize, changingId]);
+  }, [startsAt, partySize, changingId, tableChanges]);
 
-  if (error) return <Message text={error} />;
-  if (!tables) return <Message text="Looking for free tables…" />;
-  if (tables.length === 0) return <Message text="No tables are free then. Please try another time." />;
+  if (!tables) return <Message text={error ?? "Looking for free tables…"} />;
+  if (tables.every((table) => table.isTaken)) return <Message text="No tables are free then. Please try another time." />;
 
   const isUnchanged = current?.startsAt === startsAt && current.partySize === partySize;
 
@@ -190,6 +201,8 @@ function FreeTables({ startsAt, partySize, current, choosingId, onChoose }: Free
           </div>
           {isUnchanged && table.id === current.table?.id ? (
             <Badge>Your booking</Badge>
+          ) : table.isTaken ? (
+            <Badge>Just taken</Badge>
           ) : (
             <Button
               size="sm"

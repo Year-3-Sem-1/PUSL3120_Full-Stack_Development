@@ -3,7 +3,7 @@ import { currentUser, requireAuth } from '../middleware/authentication.js';
 import { requireRoles } from '../middleware/authorization.js';
 import { currentDeviceTable, requireDevice } from '../middleware/device.js';
 import type { AuthService } from '../services/auth.js';
-import { listPairableTables, pairTableDevice } from '../services/table-display.js';
+import { listPairableTables, pairTableDevice, todaysReservation } from '../services/table-display.js';
 import { notifyTableChanged } from '../sockets/index.js';
 import { pairDeviceSchema } from '../validators/table-display.js';
 
@@ -26,8 +26,9 @@ export function tableDisplayRoutes(auth: AuthService) {
     response.status(201).json(paired);
   });
 
-  router.get('/me', requireDevice, (request, response) => {
-    response.json({ table: currentDeviceTable(request), pairedAt: request.devicePairedAt });
+  router.get('/me', requireDevice, async (request, response) => {
+    const table = currentDeviceTable(request);
+    response.json({ table, reservation: await todaysReservation(table.id), pairedAt: request.devicePairedAt });
   });
 
   return router;

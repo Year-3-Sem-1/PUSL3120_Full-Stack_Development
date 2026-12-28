@@ -71,7 +71,9 @@ function ReservationList() {
                 </Button>
               </div>
             ) : (
-              <p className="text-secondary text-sm">Scan the QR code on your table to start.</p>
+              <p className="text-secondary max-w-xs text-sm">
+                This booking has started, so it can't be changed or cancelled. Scan the QR code on your table to start.
+              </p>
             )}
           </li>
         ))}
