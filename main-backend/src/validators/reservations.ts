@@ -1,11 +1,10 @@
 import { z } from 'zod';
-
-const quarterHourMs = 15 * 60_000;
+import { bookingStepMs } from '../services/booking-rules.js';
 
 const startsAt = z.iso
   .datetime({ offset: true })
   .transform((value) => new Date(value))
-  .refine((date) => date.getTime() % quarterHourMs === 0, 'Bookings start on the quarter hour');
+  .refine((date) => date.getTime() % bookingStepMs === 0, 'Bookings start on the quarter hour');
 
 export const freeTablesSchema = z.strictObject({
   startsAt,

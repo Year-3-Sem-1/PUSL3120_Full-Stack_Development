@@ -209,7 +209,7 @@ export function HomePage() {
               <p className="text-secondary mt-1.5 max-w-lg text-sm leading-6">
                 Planning a visit? Save your table in advance so it is ready when you arrive.
               </p>
-              <Button size="lg" className="mt-5 w-full sm:w-auto">
+              <Button size="lg" className="mt-5 w-full sm:w-auto" onClick={() => navigate("/reserve")}>
                 Make a Reservation
               </Button>
             </div>

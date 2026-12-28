@@ -7,6 +7,7 @@ import type { AuthService } from '../services/auth.js';
 import {
   confirmReservation,
   findFreeTables,
+  listBookingTimes,
   resendReservationCode,
   startReservation,
 } from '../services/reservations.js';
@@ -25,6 +26,10 @@ export function reservationRoutes(auth: AuthService, mailer: Mailer) {
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'TOO_MANY_REQUESTS' },
+  });
+
+  router.get('/times', async (_request, response) => {
+    response.json(await listBookingTimes());
   });
 
   router.get('/free-tables', async (request, response) => {

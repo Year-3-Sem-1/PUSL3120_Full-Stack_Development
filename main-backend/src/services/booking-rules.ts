@@ -3,6 +3,7 @@ import { localTime } from '../model/persistence.js';
 // How long a table is cleaned after each visit before the next one can start.
 export const cleaningMinutes = 15;
 export const maxDaysAhead = 14;
+export const bookingStepMs = 15 * 60_000;
 
 type TimeRange = { startsAt: Date; endsAt: Date };
 type BookingWindow = { weekday: number; startMinute: number; endMinute: number };
@@ -32,4 +33,23 @@ export function fitsBookingHours(visit: TimeRange, bookingHours: BookingWindow[]
 export function isTooFarAhead(startsAt: Date, now: Date, timezone: string) {
   const lastDay = new Date(now.getTime() + maxDaysAhead * 24 * 60 * 60_000);
   return localTime(startsAt, timezone).date > localTime(lastDay, timezone).date;
+}
+
+/** Every start time customers can book from now on, grouped by day. */
+export function bookingDays(now: Date, visitMinutes: number, bookingHours: BookingWindow[], timezone: string) {
+  const days = new Map<string, string[]>();
+  const firstStep = Math.floor(now.getTime() / bookingStepMs) + 1;
+
+  for (let step = firstStep; ; step += 1) {
+    const startsAt = new Date(step * bookingStepMs);
+    if (isTooFarAhead(startsAt, now, timezone)) break;
+
+    const endsAt = new Date(startsAt.getTime() + visitMinutes * 60_000);
+    if (!fitsBookingHours({ startsAt, endsAt }, bookingHours, timezone)) continue;
+
+    const { date } = localTime(startsAt, timezone);
+    days.set(date, [...(days.get(date) ?? []), startsAt.toISOString()]);
+  }
+
+  return [...days].map(([date, times]) => ({ date, times }));
 }

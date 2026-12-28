@@ -5,7 +5,7 @@ import { reservationCodeEmail } from '../mail/templates/reservation-code.js';
 import { DiningTable, TableVisit } from '../model/dining.js';
 import { HttpError } from '../utils/http-error.js';
 import { createOtp, hashOtp, otpMatches, otpMaxAttempts, otpResendCooldownMs } from './auth.js';
-import { bookingsClash, fitsBookingHours, isTooFarAhead } from './booking-rules.js';
+import { bookingDays, bookingsClash, fitsBookingHours, isTooFarAhead } from './booking-rules.js';
 import { getRestaurantSettings } from './settings.js';
 
 export const holdMinutes = 10;
@@ -22,6 +22,12 @@ async function bookableVisit(startsAt: Date, now: Date) {
     throw new HttpError(400, 'OUTSIDE_BOOKING_HOURS');
   }
   return visit;
+}
+
+/** The days and times customers can choose from. Tables may still be taken. */
+export async function listBookingTimes(now = new Date()) {
+  const { timezone, bookingHours, defaultVisitMinutes } = await getRestaurantSettings();
+  return { timezone, days: bookingDays(now, defaultVisitMinutes, bookingHours, timezone) };
 }
 
 /** Tables big enough for the party that nobody else has at that time, smallest first. */

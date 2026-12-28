@@ -4,6 +4,7 @@ import { AuthProvider } from "./context/AuthContext.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
 import { MenuPage } from "./pages/MenuPage.tsx";
+import { ReservePage } from "./pages/ReservePage.tsx";
 import { SignupPage } from "./pages/SignupPage.tsx";
 import { TableQrPage } from "./pages/TableQrPage.tsx";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage.tsx";
@@ -54,6 +55,7 @@ function CustomerRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/reserve" element={<ReservePage />} />
         <Route path="/t/:slug" element={<ScannedCode />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

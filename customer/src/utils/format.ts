@@ -37,6 +37,7 @@ const errorMessages: Record<string, string> = {
   OTP_ATTEMPTS_EXCEEDED: "Too many incorrect codes. Request a new code and try again.",
   OTP_RESEND_TOO_SOON: "Please wait a minute before requesting another code.",
   INVALID_INPUT: "Please check the highlighted fields and try again.",
+  BOOKING_TIME_PASSED: "That time has just passed. Please choose a later one.",
   INVALID_JSON: "The request could not be read. Please try again.",
   BODY_TOO_LARGE: "The request was too large. Please shorten your details and try again.",
   TOO_MANY_REQUESTS: "Too many attempts. Please wait a few minutes and try again.",

@@ -91,6 +91,30 @@ describe('finding free tables', () => {
   });
 });
 
+describe('GET /api/reservations/times', () => {
+  const getTimes = (token: string) =>
+    request(app).get('/api/reservations/times').set('Authorization', `Bearer ${token}`);
+
+  it('lists times that can really be searched', async () => {
+    const { body } = await getTimes(await customerToken()).expect(200);
+
+    expect(body.timezone).toBe('Asia/Colombo');
+    const { times } = body.days.find(({ date }: { date: string }) => date === day);
+    // 10 AM to 8 PM, every 15 minutes.
+    expect(times).toHaveLength(41);
+    for (const time of [times[0], times[40]]) {
+      await expect(findFreeTables({ customerId: nimal.id, startsAt: new Date(time), partySize: 2 })).resolves.toEqual(
+        [],
+      );
+    }
+  });
+
+  it('needs a customer login', async () => {
+    await request(app).get('/api/reservations/times').expect(401);
+    await getTimes(await staffToken()).expect(403);
+  });
+});
+
 describe('GET /api/reservations/free-tables', () => {
   const getFreeTables = (token: string, query = {}) =>
     request(app)
