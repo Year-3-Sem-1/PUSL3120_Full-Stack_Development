@@ -210,6 +210,10 @@ export async function resendReservationCode(input: { visitId: string; customer: 
   }
 }
 
+type BookedVisit = { id: string; startsAt: Date; endsAt: Date; partySize: number };
+
+const bookingSummary = ({ id, startsAt, endsAt, partySize }: BookedVisit) => ({ id, startsAt, endsAt, partySize });
+
 /** Turns a held table into a real booking if the code is right. */
 export async function confirmReservation(input: {
   visitId: string;
@@ -228,6 +232,13 @@ export async function confirmReservation(input: {
     .exec();
   if (!held) {
     if (await TableVisit.exists(myHold).exec()) throw new HttpError(429, 'OTP_ATTEMPTS_EXCEEDED');
+    // The first try may have worked even though its answer never arrived.
+    const booked = await TableVisit.findOne({
+      _id: input.visitId,
+      hostCustomerId: input.customer.id,
+      status: 'reserved',
+    }).exec();
+    if (booked) return bookingSummary(booked);
     throw new HttpError(410, 'HOLD_EXPIRED');
   }
   if (!otpMatches(held.codeHash, input.customer.email, input.code)) throw new HttpError(400, 'INVALID_OTP');
@@ -239,5 +250,5 @@ export async function confirmReservation(input: {
   ).exec();
   if (!reserved) throw new HttpError(410, 'HOLD_EXPIRED');
 
-  return { id: reserved.id, startsAt: reserved.startsAt, endsAt: reserved.endsAt, partySize: reserved.partySize };
+  return bookingSummary(reserved);
 }

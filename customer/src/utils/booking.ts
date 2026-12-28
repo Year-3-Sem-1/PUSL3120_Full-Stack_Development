@@ -16,3 +16,8 @@ export function formatBookingTime(startsAt: string, timezone: string): string {
     timeZone: timezone,
   }).format(new Date(startsAt));
 }
+
+/** The time on the customer's own clock, for things happening right now. */
+export function formatLocalTime(date: string): string {
+  return formatBookingTime(date, Intl.DateTimeFormat().resolvedOptions().timeZone);
+}

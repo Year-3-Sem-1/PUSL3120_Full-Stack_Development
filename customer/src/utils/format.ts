@@ -1,3 +1,5 @@
+import { ApiError } from "../api/client.ts";
+
 export function firstNameOf(name: string | null | undefined): string {
   if (!name) return "there";
   return name.trim().split(/\s+/)[0] ?? "there";
@@ -38,12 +40,19 @@ const errorMessages: Record<string, string> = {
   OTP_RESEND_TOO_SOON: "Please wait a minute before requesting another code.",
   INVALID_INPUT: "Please check the highlighted fields and try again.",
   BOOKING_TIME_PASSED: "That time has just passed. Please choose a later one.",
+  TABLE_ALREADY_BOOKED: "Someone else just took that table. Please choose another one.",
+  HOLD_EXPIRED: "Your 10 minutes ran out, so the table was released. Please choose again.",
   INVALID_JSON: "The request could not be read. Please try again.",
   BODY_TOO_LARGE: "The request was too large. Please shorten your details and try again.",
   TOO_MANY_REQUESTS: "Too many attempts. Please wait a few minutes and try again.",
   INTERNAL_ERROR: "The server ran into an unexpected problem. Please try again.",
   NETWORK_ERROR: "We could not reach the Restora server. Check your connection and try again.",
 };
+
+/** The message for anything a request can throw. */
+export function describeError(error: unknown): string {
+  return describeApiError(error instanceof ApiError ? error.code : "NETWORK_ERROR");
+}
 
 export function describeApiError(code: string, fallback = "Something went wrong. Please try again."): string {
   return Object.hasOwn(errorMessages, code) ? errorMessages[code] : fallback;
