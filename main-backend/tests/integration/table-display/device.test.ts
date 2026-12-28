@@ -1,12 +1,18 @@
 import mongoose from 'mongoose';
 import request from 'supertest';
-import { Customer, DiningTable, RefreshToken, User } from '../../../src/model/index.js';
+import { Customer, DiningTable, RefreshToken, RestaurantSettings, TableVisit, User } from '../../../src/model/index.js';
+import type { VisitStatus } from '../../../src/model/dining.js';
+import { todaysReservation } from '../../../src/services/table-display.js';
 import { ensureQrToken } from '../../../src/services/table-qr.js';
 import { staffToken } from '../../helpers/accounts.js';
 import { app, setUpTestApp } from '../../helpers/app.js';
 import { createTable, deviceMe, pair } from '../../helpers/tables.js';
 
-setUpTestApp('device', [User, Customer, RefreshToken, DiningTable]);
+setUpTestApp('device', [User, Customer, RefreshToken, DiningTable, TableVisit, RestaurantSettings]);
+
+beforeAll(async () => {
+  await RestaurantSettings.create({ name: 'Restora', timezone: 'Asia/Colombo' });
+});
 
 describe('device authentication', () => {
   it('returns the paired table for a valid device token', async () => {
@@ -126,5 +132,62 @@ describe('table QR tokens', () => {
     expect(second).toBe(first);
     const stored = await DiningTable.findById(table.id).lean().exec();
     expect(stored?.qrToken).toBe(first);
+  });
+});
+
+describe('reservation on the tablet', () => {
+  // Midnight in Sri Lanka is 6:30 PM the day before in UTC.
+  const at = (time: string, day = '10') => new Date(`2027-03-${day}T${time}:00+05:30`);
+
+  async function tableWithBookings(...bookings: { startsAt: Date; status?: VisitStatus }[]) {
+    const table = await createTable({ tableType: 'reservable' });
+    await TableVisit.create(
+      bookings.map((booking) => ({
+        tableId: table._id,
+        hostName: 'Nimal Perera',
+        visitType: 'reservation' as const,
+        partySize: 2,
+        joinPin: '1234',
+        status: 'reserved' as const,
+        endsAt: new Date(booking.startsAt.getTime() + 120 * 60_000),
+        ...booking,
+      })),
+    );
+    return table.id as string;
+  }
+
+  it('shows the next booking today', async () => {
+    const id = await tableWithBookings({ startsAt: at('19:00') }, { startsAt: at('12:00') });
+    expect(await todaysReservation(id, at('00:05'))).toEqual({ startsAt: at('12:00'), timezone: 'Asia/Colombo' });
+  });
+
+  it('keeps showing a booking while its customer is late, then shows the next one', async () => {
+    const id = await tableWithBookings({ startsAt: at('12:00') }, { startsAt: at('19:00') });
+    expect((await todaysReservation(id, at('13:59')))?.startsAt).toEqual(at('12:00'));
+    expect((await todaysReservation(id, at('14:00')))?.startsAt).toEqual(at('19:00'));
+  });
+
+  it("does not show tomorrow's booking", async () => {
+    const id = await tableWithBookings({ startsAt: at('12:00', '11') });
+    expect(await todaysReservation(id, at('23:59'))).toBeNull();
+    expect(await todaysReservation(id, at('00:00', '11'))).not.toBeNull();
+  });
+
+  it.each(['held', 'cancelled', 'seated', 'closed', 'no-show'] as const)(
+    'does not show a %s booking',
+    async (status) => {
+      const id = await tableWithBookings({ startsAt: at('19:00'), status });
+      expect(await todaysReservation(id, at('12:00'))).toBeNull();
+    },
+  );
+
+  it('sends the tablet the time but not who booked', async () => {
+    const startsAt = new Date();
+    const id = await tableWithBookings({ startsAt });
+    const { body } = await pair(await staffToken(), { tableId: id }).expect(201);
+
+    const response = await deviceMe(body.deviceToken).expect(200);
+    expect(response.body.reservation).toEqual({ startsAt: startsAt.toISOString(), timezone: 'Asia/Colombo' });
+    expect(response.text).not.toContain('Nimal');
   });
 });

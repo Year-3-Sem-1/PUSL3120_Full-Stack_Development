@@ -5,13 +5,16 @@ import { currentUser, requireAuth } from '../middleware/authentication.js';
 import { requireRoles } from '../middleware/authorization.js';
 import type { AuthService } from '../services/auth.js';
 import {
+  cancelReservation,
+  changeReservation,
   confirmReservation,
   findFreeTables,
   listBookingTimes,
+  listMyReservations,
   resendReservationCode,
   startReservation,
 } from '../services/reservations.js';
-import { confirmReservationSchema, freeTablesSchema, startReservationSchema } from '../validators/reservations.js';
+import { bookingDetailsSchema, confirmReservationSchema, freeTablesSchema } from '../validators/reservations.js';
 
 // Routes customers use to book a table from the website.
 export function reservationRoutes(auth: AuthService, mailer: Mailer) {
@@ -37,8 +40,27 @@ export function reservationRoutes(auth: AuthService, mailer: Mailer) {
     response.json({ tables: await findFreeTables({ ...input, customerId: currentUser(request).id }) });
   });
 
+  router.get('/', async (request, response) => {
+    response.json(await listMyReservations(currentUser(request).id));
+  });
+
+  router.put('/:id', async (request, response) => {
+    const input = bookingDetailsSchema.parse(request.body);
+    const reservation = await changeReservation({
+      ...input,
+      visitId: String(request.params.id),
+      customerId: currentUser(request).id,
+    });
+    response.json({ reservation });
+  });
+
+  router.delete('/:id', async (request, response) => {
+    await cancelReservation({ visitId: String(request.params.id), customerId: currentUser(request).id });
+    response.status(204).end();
+  });
+
   router.post('/', startThrottle, async (request, response) => {
-    const input = startReservationSchema.parse(request.body);
+    const input = bookingDetailsSchema.parse(request.body);
     const reservation = await startReservation({ ...input, customer: currentUser(request) }, mailer);
     response.status(201).json({ reservation });
   });

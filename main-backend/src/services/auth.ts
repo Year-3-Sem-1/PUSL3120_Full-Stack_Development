@@ -320,6 +320,13 @@ async function findActiveAccountForLogin(email: string, scope?: AccountType, rol
   return null;
 }
 
+/** Checks the password again before something important, such as starting a booked session. */
+export async function confirmCustomerPassword(customerId: string, password: string) {
+  const customer = await Customer.findOne({ _id: customerId, disabledAt: null }).select('+passwordHash').exec();
+  // Not a 401, because the customer is still logged in.
+  if (!(await verifyPassword(password, customer?.passwordHash))) throw new HttpError(403, 'INVALID_CREDENTIALS');
+}
+
 async function findActiveAccountById(
   accountType: AccountType,
   accountId: Types.ObjectId | string,

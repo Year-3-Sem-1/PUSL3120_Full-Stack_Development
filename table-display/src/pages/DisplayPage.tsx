@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import logo from "../assets/logo.webp";
-import { ApiError, type DeviceTable, getDeviceStatus } from "../lib/api.ts";
+import { ApiError, type DeviceTable, getDeviceStatus, type TableReservation } from "../lib/api.ts";
 import { clearDevice, loadDevice } from "../lib/device-storage.ts";
 import { QRCodeSVG } from "qrcode.react";
 import { tableQrLink } from "../lib/customer-link.ts";
@@ -32,6 +32,7 @@ export function DisplayPage() {
 function PairedDisplay({ deviceToken, fallbackLabel }: { deviceToken: string; fallbackLabel: string }) {
   const navigate = useNavigate();
   const [table, setTable] = useState<DeviceTable | null>(null);
+  const [reservation, setReservation] = useState<TableReservation | null>(null);
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
@@ -51,6 +52,7 @@ function PairedDisplay({ deviceToken, fallbackLabel }: { deviceToken: string; fa
         const status = await getDeviceStatus(deviceToken, signal);
         if (signal.aborted) return;
         setTable(status.table);
+        setReservation(status.reservation);
         setOffline(false);
         nextCheckMs = msUntilNextCheck(status.table);
         // Opens the line again if the server had closed or refused it.
@@ -101,7 +103,7 @@ function PairedDisplay({ deviceToken, fallbackLabel }: { deviceToken: string; fa
         <h1 className="text-[clamp(5rem,22vw,14rem)] leading-none font-extrabold tracking-tight text-brand">
           {label}
         </h1>
-        <StateMessage table={table} />
+        <StateMessage table={table} reservation={reservation} />
       </section>
 
       <footer className="flex items-center justify-between px-8 pb-6 text-xs text-white/40">
@@ -112,7 +114,7 @@ function PairedDisplay({ deviceToken, fallbackLabel }: { deviceToken: string; fa
   );
 }
 
-function StateMessage({ table }: { table: DeviceTable | null }) {
+function StateMessage({ table, reservation }: { table: DeviceTable | null; reservation: TableReservation | null }) {
   if (!table) return <p className="text-xl text-white/70">Connecting…</p>;
 
   switch (table.state) {
@@ -125,6 +127,9 @@ function StateMessage({ table }: { table: DeviceTable | null }) {
     case "available":
       return (
         <div className="flex flex-col items-center gap-4">
+          {reservation && (
+            <p className="text-3xl font-bold text-brand">Reserved for {formatTime(reservation)}</p>
+          )}
           {table.qrToken ? (
             <TableQr qrToken={table.qrToken} />
           ) : (
@@ -136,6 +141,12 @@ function StateMessage({ table }: { table: DeviceTable | null }) {
         </div>
       );
   }
+}
+
+function formatTime({ startsAt, timezone }: TableReservation) {
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: timezone }).format(
+    new Date(startsAt),
+  );
 }
 
 // QR codes need dark modules on a light background with a quiet margin to

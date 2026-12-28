@@ -1,8 +1,9 @@
 import { randomInt } from 'node:crypto';
-import mongoose from 'mongoose';
+import mongoose, { type ClientSession } from 'mongoose';
 import type { Mailer } from '../mail/mailer.js';
 import { reservationCodeEmail } from '../mail/templates/reservation-code.js';
 import { DiningTable, TableVisit } from '../model/dining.js';
+import { notifyTableChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
 import { createOtp, hashOtp, otpMatches, otpMaxAttempts, otpResendCooldownMs } from './auth.js';
 import { bookingDays, bookingsClash, fitsBookingHours, isTooFarAhead } from './booking-rules.js';
@@ -30,9 +31,12 @@ export async function listBookingTimes(now = new Date()) {
   return { timezone, days: bookingDays(now, defaultVisitMinutes, bookingHours, timezone) };
 }
 
-/** Tables big enough for the party that nobody else has at that time, smallest first. */
+/**
+ * Tables big enough for the party that nobody else has at that time, smallest
+ * first. While changing a booking, the customer's old one doesn't count as taken.
+ */
 export async function findFreeTables(
-  input: { customerId: string; startsAt: Date; partySize: number },
+  input: { customerId: string; startsAt: Date; partySize: number; changingId?: string },
   now = new Date(),
 ) {
   const visit = await bookableVisit(input.startsAt, now);
@@ -52,12 +56,54 @@ export async function findFreeTables(
       { status: 'held', heldUntil: { $gt: now }, hostCustomerId: { $ne: input.customerId } },
     ],
   }).exec();
-  const clashing = otherVisits.filter((other) => bookingsClash(other, visit));
+  const isChanging = (other: (typeof otherVisits)[number]) =>
+    other.id === input.changingId && String(other.hostCustomerId) === input.customerId;
+  const clashing = otherVisits.filter((other) => !isChanging(other) && bookingsClash(other, visit));
   const takenTableIds = new Set(clashing.map((other) => String(other.tableId)));
 
   return tables
     .filter((table) => !takenTableIds.has(table.id))
     .map(({ id, label, hall, capacity }) => ({ id, label, hall, capacity }));
+}
+
+/**
+ * Makes sure this customer can have the table, inside a transaction. Any table
+ * they were holding is released.
+ */
+async function claimTable(
+  input: { tableId: string; customerId: string; partySize: number; changingId?: string },
+  visit: { startsAt: Date; endsAt: Date },
+  now: Date,
+  transaction: ClientSession,
+) {
+  // This update comes first on purpose. If two people try to take the same
+  // table at once, MongoDB makes one of them start again, and on the second
+  // try they see that the other person has it.
+  const table = await DiningTable.findOneAndUpdate(
+    { _id: input.tableId, tableType: 'reservable', isActive: true },
+    { $inc: { holdCount: 1 } },
+    { returnDocument: 'after', session: transaction },
+  ).exec();
+  if (!table) throw new HttpError(404, 'TABLE_NOT_FOUND');
+  if (input.partySize > table.capacity) throw new HttpError(400, 'PARTY_TOO_LARGE');
+
+  await TableVisit.deleteMany(
+    {
+      status: 'held',
+      $or: [{ hostCustomerId: input.customerId }, { tableId: table._id, heldUntil: { $lte: now } }],
+    },
+    { session: transaction },
+  ).exec();
+
+  const otherVisits = await TableVisit.find({
+    _id: { $ne: input.changingId ?? null },
+    tableId: table._id,
+    status: { $in: ['held', 'reserved', 'seated'] },
+  })
+    .session(transaction)
+    .exec();
+  if (otherVisits.some((other) => bookingsClash(other, visit))) throw new HttpError(409, 'TABLE_ALREADY_BOOKED');
+  return table;
 }
 
 type HoldInput = {
@@ -77,32 +123,8 @@ export async function holdTable(input: HoldInput, now = new Date()) {
   const visit = await bookableVisit(input.startsAt, now);
 
   return mongoose.connection.transaction(async (transaction) => {
-    // This update comes first on purpose. If two people try to hold the same
-    // table at once, MongoDB makes one of them start again, and on the second
-    // try they see the other person's hold.
-    const table = await DiningTable.findOneAndUpdate(
-      { _id: input.tableId, tableType: 'reservable', isActive: true },
-      { $inc: { holdCount: 1 } },
-      { returnDocument: 'after', session: transaction },
-    ).exec();
-    if (!table) throw new HttpError(404, 'TABLE_NOT_FOUND');
-    if (input.partySize > table.capacity) throw new HttpError(400, 'PARTY_TOO_LARGE');
-
-    await TableVisit.deleteMany(
-      {
-        status: 'held',
-        $or: [{ hostCustomerId: input.customer.id }, { tableId: table._id, heldUntil: { $lte: now } }],
-      },
-      { session: transaction },
-    ).exec();
-
-    const otherVisits = await TableVisit.find({
-      tableId: table._id,
-      status: { $in: ['held', 'reserved', 'seated'] },
-    })
-      .session(transaction)
-      .exec();
-    if (otherVisits.some((other) => bookingsClash(other, visit))) throw new HttpError(409, 'TABLE_ALREADY_BOOKED');
+    const customerId = input.customer.id;
+    const table = await claimTable({ ...input, customerId }, visit, now, transaction);
 
     const [held] = await TableVisit.create(
       [
@@ -161,11 +183,13 @@ export async function startReservation(
 ) {
   const code = createOtp();
   const held = await holdTable({ ...input, codeHash: hashOtp(input.customer.email, code) });
+  notifyTableChanged(input.tableId);
 
   try {
     await emailCode(input.customer, held, code, holdMinutes, mailer);
   } catch {
     await TableVisit.deleteOne({ _id: held._id, status: 'held' }).exec();
+    notifyTableChanged(input.tableId);
     throw new HttpError(503, 'EMAIL_DELIVERY_FAILED');
   }
 
@@ -249,6 +273,74 @@ export async function confirmReservation(input: {
     { returnDocument: 'after' },
   ).exec();
   if (!reserved) throw new HttpError(410, 'HOLD_EXPIRED');
+  notifyTableChanged(String(reserved.tableId));
 
   return bookingSummary(reserved);
+}
+
+/** The customer's bookings that aren't over yet, soonest first. */
+export async function listMyReservations(customerId: string, now = new Date()) {
+  const { timezone } = await getRestaurantSettings();
+  const visits = await TableVisit.find({ hostCustomerId: customerId, status: 'reserved', endsAt: { $gt: now } })
+    .sort({ startsAt: 1 })
+    .exec();
+  const tables = await DiningTable.find({ _id: { $in: visits.map((visit) => visit.tableId) } }).exec();
+  const tablesById = new Map(tables.map(({ id, label, hall, capacity }) => [id, { id, label, hall, capacity }]));
+
+  return {
+    timezone,
+    reservations: visits.map((visit) => ({
+      ...bookingSummary(visit),
+      table: tablesById.get(String(visit.tableId)) ?? null,
+      canChange: visit.startsAt > now,
+    })),
+  };
+}
+
+/** Matches this customer's booking until it starts. After that it can't be changed or cancelled. */
+const upcomingBooking = (visitId: string, customerId: string, now: Date) => ({
+  _id: visitId,
+  hostCustomerId: customerId,
+  status: 'reserved' as const,
+  startsAt: { $gt: now },
+});
+
+/** Moves a booking to another time, table or party size. If that isn't possible, the old booking stays. */
+export async function changeReservation(
+  input: { visitId: string; customerId: string; tableId: string; partySize: number; startsAt: Date },
+  now = new Date(),
+) {
+  const { visitId, customerId, tableId, partySize } = input;
+  if (![visitId, tableId].every((id) => mongoose.isObjectIdOrHexString(id))) throw new HttpError(400, 'INVALID_ID');
+  const visit = await bookableVisit(input.startsAt, now);
+  const myBooking = upcomingBooking(visitId, customerId, now);
+  if (!(await TableVisit.exists(myBooking).exec())) throw new HttpError(409, 'BOOKING_NOT_CHANGEABLE');
+
+  const oldTableId = await mongoose.connection.transaction(async (transaction) => {
+    const table = await claimTable({ tableId, customerId, partySize, changingId: visitId }, visit, now, transaction);
+    const before = await TableVisit.findOneAndUpdate(
+      myBooking,
+      { $set: { tableId: table._id, partySize, ...visit, warningEmailSentAt: null } },
+      { returnDocument: 'before', session: transaction },
+    ).exec();
+    if (!before) throw new HttpError(409, 'BOOKING_NOT_CHANGEABLE');
+    return String(before.tableId);
+  });
+
+  for (const id of new Set([oldTableId, tableId])) notifyTableChanged(id);
+  return bookingSummary({ id: visitId, partySize, ...visit });
+}
+
+/** Cancels a booking, which frees its table. Cancelling twice is fine. */
+export async function cancelReservation(input: { visitId: string; customerId: string }, now = new Date()) {
+  const { visitId, customerId } = input;
+  if (!mongoose.isObjectIdOrHexString(visitId)) throw new HttpError(400, 'INVALID_ID');
+
+  const cancelled = await TableVisit.findOneAndUpdate(upcomingBooking(visitId, customerId, now), {
+    $set: { status: 'cancelled', cancelledReason: 'Cancelled by customer' },
+  }).exec();
+  if (cancelled) return notifyTableChanged(String(cancelled.tableId));
+
+  const isCancelled = await TableVisit.exists({ _id: visitId, hostCustomerId: customerId, status: 'cancelled' }).exec();
+  if (!isCancelled) throw new HttpError(409, 'BOOKING_NOT_CHANGEABLE');
 }

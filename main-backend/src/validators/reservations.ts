@@ -9,9 +9,13 @@ const startsAt = z.iso
 export const freeTablesSchema = z.strictObject({
   startsAt,
   partySize: z.coerce.number().int().min(1).max(30),
+  changingId: z
+    .string()
+    .regex(/^[a-f0-9]{24}$/)
+    .optional(),
 });
 
-export const startReservationSchema = z.strictObject({
+export const bookingDetailsSchema = z.strictObject({
   tableId: z.string().trim().min(1).max(64),
   partySize: z.number().int().min(1).max(30),
   startsAt,
