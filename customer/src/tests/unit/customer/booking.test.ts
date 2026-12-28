@@ -1,8 +1,11 @@
 import { formatBookingDay, formatBookingTime } from "../../../utils/booking.ts";
 
 describe("formatBookingDay", () => {
-  it("shows the weekday, month and day", () => {
-    expect(formatBookingDay("2027-01-11")).toBe("Mon, Jan 11");
+  it("uses the restaurant's day, even when it is still the day before elsewhere", () => {
+    const earlyMondayInColombo = "2027-01-10T20:00:00.000Z";
+
+    expect(formatBookingDay(earlyMondayInColombo, "Asia/Colombo")).toBe("Mon, Jan 11");
+    expect(formatBookingDay(earlyMondayInColombo, "Europe/London")).toBe("Sun, Jan 10");
   });
 });
 
