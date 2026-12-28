@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
         "/api": {
           target: apiTarget,
           changeOrigin: true,
+          // Also passes web sockets (/api/socket.io) on to the API.
+          ws: true,
           // The API validates the Origin header against APP_ORIGIN. During local
           // development the table display presents the API origin.
           configure: (proxy) => {

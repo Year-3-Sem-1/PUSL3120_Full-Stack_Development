@@ -4,6 +4,7 @@ import { requireRoles } from '../middleware/authorization.js';
 import { currentDeviceTable, requireDevice } from '../middleware/device.js';
 import type { AuthService } from '../services/auth.js';
 import { listPairableTables, pairTableDevice } from '../services/table-display.js';
+import { notifyTableChanged } from '../sockets/index.js';
 import { pairDeviceSchema } from '../validators/table-display.js';
 
 // Routes for the tablet that stands on each table. Pairing is done once by a
@@ -20,6 +21,8 @@ export function tableDisplayRoutes(auth: AuthService) {
   router.post('/pair', ...staffOnly, async (request, response) => {
     const input = pairDeviceSchema.parse(request.body);
     const paired = await pairTableDevice({ ...input, staffUserId: currentUser(request).id });
+    // A tablet that was already paired with this table finds out it was replaced.
+    notifyTableChanged(input.tableId);
     response.status(201).json(paired);
   });
 

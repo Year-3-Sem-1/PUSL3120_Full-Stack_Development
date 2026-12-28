@@ -32,6 +32,7 @@ import {
 import { getRestaurantSettings, updateRestaurantSettings } from '../services/settings.js';
 import { unpairTableDevice } from '../services/table-display.js';
 import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, uploadMenuImage } from '../services/storage.js';
+import { notifyTableChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
 import {
   createAdminTable,
@@ -266,6 +267,15 @@ export function adminRoutes(config: AppConfig, auth: AuthService) {
     const input = createTableSchema.parse(request.body);
     const table = await createAdminTable(input);
     response.status(201).json({ table });
+  });
+
+  // Every successful change to a table below also updates its tablet at once.
+  router.use('/tables/:id', (request, response, next) => {
+    const tableId = request.params.id;
+    response.on('finish', () => {
+      if (request.method !== 'GET' && response.statusCode < 400) notifyTableChanged(tableId);
+    });
+    next();
   });
 
   router.patch('/tables/:id', async (request, response) => {

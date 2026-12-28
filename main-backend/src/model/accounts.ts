@@ -69,7 +69,7 @@ const settingsSchema = new Schema(
     },
     currency: { type: String, enum: ['LKR'], default: 'LKR', required: true },
     bookingHours: [weeklyWindow],
-    defaultVisitMinutes: { ...integer(15, 480), default: 90 },
+    defaultVisitMinutes: { ...integer(15, 480), default: 120 },
     minReservationMinutes: { ...integer(15, 480), default: 30 },
     maxReservationMinutes: { ...integer(15, 480), default: 180 },
     noShowWarningMinutes: { ...integer(1, 120), default: 10 },

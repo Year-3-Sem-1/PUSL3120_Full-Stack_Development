@@ -308,7 +308,7 @@ export async function deleteAdminTable(tableId: string) {
 
   await mongoose.connection.transaction(async (transaction) => {
     await TableVisit.updateMany(
-      { tableId: existing._id, status: 'reserved' },
+      { tableId: existing._id, status: { $in: ['held', 'reserved'] } },
       { $set: { status: 'cancelled', cancelledReason: 'Table deleted by admin' } },
       { session: transaction },
     ).exec();
