@@ -2,13 +2,14 @@ import { once } from 'node:events';
 import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { loadConfig } from './config/env.js';
+import { createAuthService } from './services/auth.js';
 import { startSockets } from './sockets/index.js';
 
 try {
   const config = loadConfig();
   await connectDatabase(config.mongoUri);
   const server = createApp(config).listen(config.port);
-  const sockets = startSockets(server);
+  const sockets = startSockets(server, createAuthService(config));
   await once(server, 'listening');
   console.log(`Restora API listening on port ${config.port}`);
 

@@ -66,7 +66,7 @@ export const FAQS: FaqItem[] = [
     id: "how-to-book",
     question: "How do I reserve a table?",
     answer:
-      "Log in, choose Make a Reservation, pick your date, time and party size, and send your request. You will see it under My Reservations.",
+      "Log in, choose Make a Reservation, pick your date, time and party size, and choose a table. Enter the code we email you to confirm. You will see your booking under My Reservations.",
   },
   {
     id: "duration",
@@ -84,7 +84,7 @@ export const FAQS: FaqItem[] = [
     id: "cancel",
     question: "Can I change or cancel my reservation?",
     answer:
-      "Yes. Please contact us directly if you need to change or cancel your booking so our team can release the table for other guests.",
+      "Yes. Open My Reservations to change or cancel your booking any time before it starts.",
   },
   {
     id: "late-arrival",

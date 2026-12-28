@@ -104,7 +104,6 @@ export function HomePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [reservationsOpen, setReservationsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [openingHours, setOpeningHours] = useState<OpeningHour[]>(OPENING_HOURS);
   const [todayIndex, setTodayIndex] = useState<number>(() => new Date().getDay());
@@ -145,7 +144,7 @@ export function HomePage() {
   return (
     <div className="bg-app flex min-h-dvh flex-col">
       <SiteHeader
-        onOpenReservations={() => setReservationsOpen(true)}
+        onOpenReservations={() => navigate("/reservations")}
         onOpenOrderHistory={() => setHistoryOpen(true)}
       />
 
@@ -447,16 +446,6 @@ export function HomePage() {
           </div>
         </div>
       </footer>
-
-      <Modal open={reservationsOpen} onClose={() => setReservationsOpen(false)} title="My Reservations" size="sm">
-        {user ? (
-          <div className="surface-muted rounded-2xl p-4">
-            <p className="text-heading text-sm font-extrabold">No upcoming reservations</p>
-          </div>
-        ) : (
-          signInPrompt("Sign in to view your reservations", () => setReservationsOpen(false))
-        )}
-      </Modal>
 
       <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="Order History" size="sm">
         {user ? (

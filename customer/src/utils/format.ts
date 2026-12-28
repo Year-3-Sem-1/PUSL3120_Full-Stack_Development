@@ -41,6 +41,7 @@ const errorMessages: Record<string, string> = {
   INVALID_INPUT: "Please check the highlighted fields and try again.",
   BOOKING_TIME_PASSED: "That time has just passed. Please choose a later one.",
   TABLE_ALREADY_BOOKED: "Someone else just took that table. Please choose another one.",
+  BOOKING_NOT_CHANGEABLE: "This booking can no longer be changed. It has started or was cancelled.",
   HOLD_EXPIRED: "Your 10 minutes ran out, so the table was released. Please choose again.",
   INVALID_JSON: "The request could not be read. Please try again.",
   BODY_TOO_LARGE: "The request was too large. Please shorten your details and try again.",

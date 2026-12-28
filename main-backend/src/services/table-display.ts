@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
-import { DiningTable, type TableType } from '../model/dining.js';
+import { DiningTable, TableVisit, type TableType } from '../model/dining.js';
+import { localTime } from '../model/persistence.js';
 import { HttpError } from '../utils/http-error.js';
+import { getRestaurantSettings } from './settings.js';
 import { ensureQrToken } from './table-qr.js';
 
 // Device tokens use the same shape as refresh tokens: 32 random bytes, base64url.
@@ -144,6 +146,16 @@ export async function findTableByDeviceToken(presented: unknown) {
     table: { ...deviceTable(table, now), qrToken },
     pairedAt: table.displayDevice.pairedAt,
   };
+}
+
+/** Today's current or next booking of a table. It never says who booked, because anyone can read the tablet. */
+export async function todaysReservation(tableId: string, now = new Date()) {
+  const { timezone } = await getRestaurantSettings();
+  const next = await TableVisit.findOne({ tableId, status: 'reserved', endsAt: { $gt: now } })
+    .sort({ startsAt: 1 })
+    .exec();
+  if (!next || localTime(next.startsAt, timezone).date !== localTime(now, timezone).date) return null;
+  return { startsAt: next.startsAt, timezone };
 }
 
 /** Removes the paired device from a table. Its token stops working immediately. */
