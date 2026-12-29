@@ -57,6 +57,11 @@ export const startCodeField = z
   .trim()
   .regex(/^\d{4}$/, "Enter the 4-digit code from the table's screen.");
 
+export const joinPinField = z
+  .string()
+  .trim()
+  .regex(/^\d{4}$/, "Enter the 4-digit PIN from the host's phone.");
+
 export interface PasswordStrength {
   score: number;
   label: string;

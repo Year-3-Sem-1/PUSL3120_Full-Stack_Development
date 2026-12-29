@@ -5,7 +5,9 @@ import { ApiError } from "../api/client.ts";
 import { getMySession, getScannedTable, type ScannedTable, type TableSession } from "../api/qr.ts";
 import logoUrl from "../assets/logo.webp";
 import { CheckIn } from "../components/CheckIn.tsx";
+import { JoinTable } from "../components/JoinTable.tsx";
 import { MenuBrowser } from "../components/MenuBrowser.tsx";
+import { SessionGuests } from "../components/SessionGuests.tsx";
 import { StartOrdering } from "../components/StartOrdering.tsx";
 import { Button } from "../components/ui/index.ts";
 import { useAuth } from "../hooks/useAuth.ts";
@@ -17,6 +19,7 @@ export function TablePage({ qrToken }: { qrToken: string }) {
   const [table, setTable] = useState<ScannedTable | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
+  const reload = useCallback(() => setReloads((count) => count + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,7 +45,7 @@ export function TablePage({ qrToken }: { qrToken: string }) {
           <TableError code={errorCode} />
         ) : table ? (
           <>
-            <TableHero table={table} qrToken={qrToken} onOutdated={() => setReloads(reloads + 1)} />
+            <TableHero table={table} qrToken={qrToken} onOutdated={reload} />
             <MenuBrowser />
           </>
         ) : (
@@ -80,6 +83,14 @@ function TableHero({ table, qrToken, onOutdated }: TableHeroProps) {
     return () => controller.abort();
   }, [qrToken, customerId, table.state]);
 
+  const handleSessionChange = useCallback(
+    (latest: TableSession | null) => {
+      setSession(latest);
+      if (!latest) onOutdated();
+    },
+    [onOutdated],
+  );
+
   const canCheckIn = table.tableType === "reservable" && table.state === "available";
 
   const handleAction = () => {
@@ -88,11 +99,7 @@ function TableHero({ table, qrToken, onOutdated }: TableHeroProps) {
       navigate("/login", { state: { from: `/t/${qrToken}` } });
       return;
     }
-    if (table.state === "available") {
-      setIsOpen(true);
-      return;
-    }
-    toast.info("This step is coming soon.");
+    setIsOpen(true);
   };
 
   const handleStarted = (started: TableSession) => {
@@ -118,10 +125,14 @@ function TableHero({ table, qrToken, onOutdated }: TableHeroProps) {
           ) : null}
         </>
       ) : null}
+      {session ? <SessionGuests qrToken={qrToken} session={session} onChange={handleSessionChange} /> : null}
+      {isOpen && table.state === "occupied" ? (
+        <JoinTable qrToken={qrToken} tableLabel={table.label} onJoined={handleStarted} onClose={close} />
+      ) : null}
       {isOpen && canCheckIn ? (
         <CheckIn qrToken={qrToken} tableLabel={table.label} onCheckedIn={handleStarted} onClose={close} />
       ) : null}
-      {isOpen && !canCheckIn ? (
+      {isOpen && table.state === "available" && !canCheckIn ? (
         <StartOrdering
           qrToken={qrToken}
           table={table}

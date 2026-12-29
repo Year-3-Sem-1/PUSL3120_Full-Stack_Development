@@ -65,7 +65,14 @@ describe('checking in', () => {
     const { body } = await sendCheckIn(me.token, qrToken).expect(200);
 
     expect(body).toEqual({
-      session: { id: booking.id, partySize: 2, endsAt: booking.endsAt.toISOString(), isHost: true },
+      session: {
+        id: booking.id,
+        partySize: 2,
+        endsAt: booking.endsAt.toISOString(),
+        isHost: true,
+        joinPin: '1234',
+        participants: [{ name: me.name, isHost: true }],
+      },
     });
     const seated = await TableVisit.findById(booking.id).orFail().exec();
     expect(seated).toMatchObject({ status: 'seated', checkedInAt: expect.any(Date), endsAt: booking.endsAt });

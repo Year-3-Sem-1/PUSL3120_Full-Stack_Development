@@ -110,7 +110,14 @@ describe('starting a dine-in session', () => {
     const { body } = await start(me.token, qrToken, await shownCode(table.id), 3).expect(201);
 
     expect(body).toEqual({
-      session: { id: expect.any(String), partySize: 3, endsAt: expect.any(String), isHost: true },
+      session: {
+        id: expect.any(String),
+        partySize: 3,
+        endsAt: expect.any(String),
+        isHost: true,
+        joinPin: expect.stringMatching(/^\d{4}$/),
+        participants: [{ name: me.name, isHost: true }],
+      },
     });
     const visit = await TableVisit.findById(body.session.id).orFail().exec();
     expect(visit).toMatchObject({ status: 'seated', visitType: 'walk-in', partySize: 3, hostName: me.name });

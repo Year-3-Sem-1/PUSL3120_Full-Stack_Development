@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { type BookingTimes, type FreeTable, getBookingTimes, getFreeTables } from "../api/reservations.ts";
 import { ApiError } from "../api/client.ts";
-import { useTableChanges } from "../hooks/useTableChanges.ts";
+import { useLiveChanges } from "../hooks/useLiveChanges.ts";
 import { formatBookingDay, formatBookingTime, updateTables } from "../utils/booking.ts";
 import { describeError } from "../utils/format.ts";
 import { Message } from "./BookingPage.tsx";
@@ -41,7 +41,7 @@ export function BookingSearch({ initial, current, onChoose }: BookingSearchProps
   const [partySize, setPartySize] = useState(initial?.partySize ?? 2);
   const [choosingId, setChoosingId] = useState<string | null>(null);
   const [failedChoices, setFailedChoices] = useState(0);
-  const tableChanges = useTableChanges();
+  const tableChanges = useLiveChanges("table:changed");
 
   useEffect(() => {
     const controller = new AbortController();

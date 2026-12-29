@@ -14,16 +14,25 @@ describe("isQrToken", () => {
 });
 
 describe("sessionMessage", () => {
-  const endsAt = "2027-01-02T09:30:00.000Z";
+  const session = {
+    partySize: 3,
+    endsAt: "2027-01-02T09:30:00.000Z",
+    isHost: true,
+    participants: [{ name: "Nimal Perera", isHost: true }],
+  };
 
   it("says how many people a dine-in session is for", () => {
-    expect(sessionMessage("walk-in", { partySize: 1, endsAt })).toMatch(/for yourself/);
-    expect(sessionMessage("walk-in", { partySize: 3, endsAt })).toMatch(/group of 3/);
+    expect(sessionMessage("walk-in", { ...session, partySize: 1 })).toMatch(/for yourself/);
+    expect(sessionMessage("walk-in", session)).toMatch(/group of 3/);
+  });
+
+  it.each(["walk-in", "reservable"] as const)("tells a friend at a %s table whose table they joined", (tableType) => {
+    expect(sessionMessage(tableType, { ...session, isHost: false })).toBe("You have joined Nimal's table.");
   });
 
   it("only gives an end time for reservations", () => {
-    expect(sessionMessage("reservable", { partySize: 3, endsAt })).toMatch(/until/);
-    expect(sessionMessage("walk-in", { partySize: 3, endsAt })).not.toMatch(/until/);
+    expect(sessionMessage("reservable", session)).toMatch(/until/);
+    expect(sessionMessage("walk-in", session)).not.toMatch(/until/);
   });
 });
 

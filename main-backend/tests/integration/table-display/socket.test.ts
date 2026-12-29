@@ -4,16 +4,24 @@ import type { AddressInfo } from 'node:net';
 import { io, type Socket } from 'socket.io-client';
 import request from 'supertest';
 import { loadConfig } from '../../../src/config/env.js';
-import { Customer, DiningTable, RefreshToken, RestaurantSettings, TableVisit, User } from '../../../src/model/index.js';
+import {
+  Cart,
+  Customer,
+  DiningTable,
+  RefreshToken,
+  RestaurantSettings,
+  TableVisit,
+  User,
+} from '../../../src/model/index.js';
 import { createAuthService } from '../../../src/services/auth.js';
-import { releaseNoShows, showStartCode } from '../../../src/services/table-sessions.js';
+import { joinSession, releaseNoShows, showStartCode, startDineIn } from '../../../src/services/table-sessions.js';
 import { startSockets } from '../../../src/sockets/index.js';
 import { customerToken, PASSWORD, staffToken, uniqueEmail } from '../../helpers/accounts.js';
 import { app, setUpTestApp } from '../../helpers/app.js';
 import { latestOtpFor, mailFailures } from '../../helpers/mail.js';
 import { createTable, pair } from '../../helpers/tables.js';
 
-setUpTestApp('socket', [User, Customer, RefreshToken, DiningTable, TableVisit, RestaurantSettings]);
+setUpTestApp('socket', [User, Customer, RefreshToken, DiningTable, TableVisit, Cart, RestaurantSettings]);
 
 let server: HttpServer;
 let sockets: ReturnType<typeof startSockets>;
@@ -48,7 +56,7 @@ function openSocket(auth: { deviceToken?: string; accessToken?: string }) {
 /** Connects and counts the messages that arrive. */
 async function listen(auth: Parameters<typeof openSocket>[0]) {
   const socket = openSocket(auth);
-  const seen = { messages: 0 };
+  const seen = { messages: 0, sessions: 0 };
   socket.on('table:changed', (...data) => {
     expect(data).toEqual([]);
     seen.messages += 1;
@@ -111,6 +119,36 @@ describe('table screen sockets', () => {
   it.each([undefined, 'short', 'A'.repeat(43)])('refuses a connection with the device token %p', async (token) => {
     const error = await nextEvent(openSocket({ deviceToken: token }), 'connect_error');
     expect(error).toMatchObject({ message: 'DEVICE_NOT_PAIRED' });
+  });
+});
+
+describe('live table sessions', () => {
+  it('tells only the people in the session when a friend joins', async () => {
+    const qrToken = 's'.repeat(43);
+    const table = await createTable({ qrToken });
+    const connect = async () => {
+      const email = uniqueEmail('guest');
+      const { socket, seen } = await listen({ accessToken: await customerToken(email) });
+      socket.on('session:changed', (...data) => {
+        expect(data).toEqual([]);
+        seen.sessions += 1;
+      });
+      const customer = await Customer.findOne({ email }).orFail().exec();
+      return { socket, seen, customer: { id: customer.id as string, name: customer.name } };
+    };
+    const [host, friend, stranger] = [await connect(), await connect(), await connect()];
+    await showStartCode(qrToken);
+    const { startCode } = await DiningTable.findById(table.id).orFail().exec();
+    const { joinPin } = await startDineIn({ qrToken, customer: host.customer, code: String(startCode), partySize: 3 });
+
+    const join = { qrToken, customer: friend.customer, pin: String(joinPin) };
+    await joinSession(join);
+    await joinSession(join); // Already joined, so nothing changes.
+
+    await hangUp(host, friend, stranger);
+    expect(host.seen.sessions).toBe(1);
+    expect(friend.seen.sessions).toBe(1);
+    expect(stranger.seen.sessions).toBe(0);
   });
 });
 

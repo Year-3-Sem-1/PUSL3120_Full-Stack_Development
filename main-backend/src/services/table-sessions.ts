@@ -1,9 +1,9 @@
 import { randomInt } from 'node:crypto';
 import mongoose, { type ClientSession } from 'mongoose';
 import { Customer } from '../model/accounts.js';
-import { Cart } from '../model/cart.js';
+import { Cart, type CartData } from '../model/cart.js';
 import { DiningTable, TableVisit } from '../model/dining.js';
-import { notifyTableChanged } from '../sockets/index.js';
+import { notifySessionChanged, notifyTableChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
 import { findTableByQrToken } from './qr.js';
 import { getRestaurantSettings } from './settings.js';
@@ -14,14 +14,27 @@ const startCodeMinutes = 2;
 
 const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60_000);
 
-type Visit = { id: string; partySize: number; endsAt: Date; hostCustomerId?: mongoose.Types.ObjectId | null };
+type Visit = {
+  id: string;
+  partySize: number;
+  joinPin: string;
+  endsAt: Date;
+  hostCustomerId?: mongoose.Types.ObjectId | null;
+};
+type Participants = CartData['participants'];
 
-const sessionSummary = (visit: Visit, customerId: string) => ({
-  id: visit.id,
-  partySize: visit.partySize,
-  endsAt: visit.endsAt,
-  isHost: String(visit.hostCustomerId) === customerId,
-});
+function sessionSummary(visit: Visit, participants: Participants, customerId: string) {
+  const isHost = String(visit.hostCustomerId) === customerId;
+  return {
+    id: visit.id,
+    partySize: visit.partySize,
+    endsAt: visit.endsAt,
+    isHost,
+    // Only the host decides who joins.
+    joinPin: isHost && visit.partySize > 1 ? visit.joinPin : null,
+    participants: participants.map(({ displayName, isHost }) => ({ name: displayName, isHost })),
+  };
+}
 
 type SessionCustomer = { id: string; name: string };
 
@@ -33,7 +46,7 @@ async function openCart(
   now: Date,
   transaction: ClientSession,
 ) {
-  await Cart.create(
+  const [cart] = await Cart.create(
     [
       {
         visitId,
@@ -44,6 +57,7 @@ async function openCart(
     ],
     { session: transaction },
   );
+  return cart?.participants ?? [];
 }
 
 /** The session at the scanned table, or null if this customer is not part of it. */
@@ -51,8 +65,8 @@ export async function getMySession(qrToken: string, customerId: string) {
   const table = await findTableByQrToken(qrToken);
   const visit = await TableVisit.findOne({ _id: table.activeVisitId ?? null, status: 'seated' }).exec();
   if (!visit) return null;
-  const isParticipant = await Cart.exists({ visitId: visit._id, 'participants.customerId': customerId }).exec();
-  return isParticipant ? sessionSummary(visit, customerId) : null;
+  const cart = await Cart.findOne({ visitId: visit._id, 'participants.customerId': customerId }).exec();
+  return cart ? sessionSummary(visit, cart.participants, customerId) : null;
 }
 
 /** Explains why check-in isn't possible. It only ever mentions the customer's own bookings. */
@@ -91,7 +105,7 @@ export async function checkIn(input: { qrToken: string; customer: SessionCustome
     .exec();
   if (!booking) throw await checkInProblem(table._id, customer.id, now);
 
-  await mongoose.connection.transaction(async (transaction) => {
+  const participants = await mongoose.connection.transaction(async (transaction) => {
     // Only works while the table is empty, so two sessions can never start on it.
     const taken = await DiningTable.findOneAndUpdate(
       { _id: table._id, qrToken, isActive: true, activeVisitId: null },
@@ -107,11 +121,11 @@ export async function checkIn(input: { qrToken: string; customer: SessionCustome
     ).exec();
     if (!seated) throw new HttpError(409, 'BOOKING_NOT_CHANGEABLE');
 
-    await openCart(booking._id, table._id, customer, now, transaction);
+    return openCart(booking._id, table._id, customer, now, transaction);
   });
 
   notifyTableChanged(table.id);
-  return sessionSummary(booking, customer.id);
+  return sessionSummary(booking, participants, customer.id);
 }
 
 /** The scanned dine-in table, if a session can start on it now. */
@@ -182,7 +196,7 @@ export async function startDineIn(
     checkedInAt: now,
   });
 
-  await mongoose.connection.transaction(async (transaction) => {
+  const participants = await mongoose.connection.transaction(async (transaction) => {
     // Only works while the table is empty, so two sessions can never start on it.
     const taken = await DiningTable.findOneAndUpdate(
       { _id: table._id, qrToken, isActive: true, activeVisitId: null, startCode: code },
@@ -192,11 +206,48 @@ export async function startDineIn(
     if (!taken) throw new HttpError(409, 'SESSION_ALREADY_STARTED');
 
     await TableVisit.create([visit.toObject()], { session: transaction });
-    await openCart(visit._id, table._id, customer, now, transaction);
+    return openCart(visit._id, table._id, customer, now, transaction);
   });
 
   notifyTableChanged(table.id);
-  return sessionSummary(visit, customer.id);
+  return sessionSummary(visit, participants, customer.id);
+}
+
+/** Adds a friend to the session at the scanned table, if they know the host's PIN. */
+export async function joinSession(
+  input: { qrToken: string; customer: SessionCustomer; pin: string },
+  now = new Date(),
+) {
+  const { qrToken, customer, pin } = input;
+  const current = await getMySession(qrToken, customer.id);
+  if (current) return current;
+
+  const table = await findTableByQrToken(qrToken);
+  const visit = await TableVisit.findOne({ _id: table.activeVisitId ?? null, status: 'seated' }).exec();
+  if (!visit) throw new HttpError(409, 'NO_SESSION_HERE');
+  if (visit.partySize === 1) throw new HttpError(409, 'SESSION_NOT_SHARED');
+  if (visit.joinPin !== pin) throw new HttpError(400, 'WRONG_PIN');
+
+  // Checks for a free place and takes it in one step, so two friends can't both get the last one.
+  const cart = await Cart.findOneAndUpdate(
+    {
+      visitId: visit._id,
+      status: { $ne: 'closed' },
+      'participants.customerId': { $ne: customer.id },
+      $expr: { $lt: [{ $size: '$participants' }, visit.partySize] },
+    },
+    { $push: { participants: { customerId: customer.id, displayName: customer.name, joinedAt: now } } },
+    { returnDocument: 'after' },
+  ).exec();
+  if (!cart) {
+    // Joined already, when the button was pressed twice.
+    const joined = await getMySession(qrToken, customer.id);
+    if (joined) return joined;
+    throw new HttpError(409, 'SESSION_FULL');
+  }
+
+  notifySessionChanged(cart.participants.flatMap(({ customerId }) => (customerId ? [String(customerId)] : [])));
+  return sessionSummary(visit, cart.participants, customer.id);
 }
 
 /**

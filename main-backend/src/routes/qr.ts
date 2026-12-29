@@ -4,8 +4,8 @@ import { currentUser, requireAuth } from '../middleware/authentication.js';
 import { requireRoles } from '../middleware/authorization.js';
 import { type AuthService, confirmCustomerPassword } from '../services/auth.js';
 import { getScannedTable } from '../services/qr.js';
-import { checkIn, getMySession, showStartCode, startDineIn } from '../services/table-sessions.js';
-import { checkInSchema, startDineInSchema } from '../validators/table-sessions.js';
+import { checkIn, getMySession, joinSession, showStartCode, startDineIn } from '../services/table-sessions.js';
+import { checkInSchema, joinSessionSchema, startDineInSchema } from '../validators/table-sessions.js';
 
 // Routes a customer's phone uses after scanning the QR code on a table.
 export function qrRoutes(auth: AuthService) {
@@ -27,6 +27,7 @@ export function qrRoutes(auth: AuthService) {
   const startCodeThrottle = throttlePerCustomer();
   // Stops someone guessing the code on the tablet. Only wrong tries count.
   const startThrottle = throttlePerCustomer({ skipSuccessfulRequests: true });
+  const joinThrottle = throttlePerCustomer({ skipSuccessfulRequests: true });
 
   // Public: guests can see the table and browse the menu before logging in.
   router.get('/:qrToken', async (request, response) => {
@@ -55,6 +56,12 @@ export function qrRoutes(auth: AuthService) {
     const customer = currentUser(request);
     const session = await startDineIn({ ...input, qrToken: String(request.params.qrToken), customer });
     response.status(201).json({ session });
+  });
+
+  router.post('/:qrToken/join', ...customerOnly, joinThrottle, async (request, response) => {
+    const { pin } = joinSessionSchema.parse(request.body);
+    const customer = currentUser(request);
+    response.json({ session: await joinSession({ qrToken: String(request.params.qrToken), customer, pin }) });
   });
 
   return router;

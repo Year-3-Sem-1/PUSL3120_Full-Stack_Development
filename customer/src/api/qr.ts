@@ -18,6 +18,9 @@ export interface TableSession {
   partySize: number;
   endsAt: string;
   isHost: boolean;
+  /** Only the host gets it, and only for a group. */
+  joinPin: string | null;
+  participants: { name: string; isHost: boolean }[];
 }
 
 /** The customer's session at this table, or null if they are not part of it. */
@@ -44,5 +47,11 @@ export async function requestStartCode(qrToken: string): Promise<number> {
 /** Starts a dine-in session with the code from the tablet. */
 export async function startDineIn(qrToken: string, input: { code: string; partySize: number }): Promise<TableSession> {
   const data = await apiRequest<{ session: TableSession }>(`/api/qr/${qrToken}/start`, { method: "POST", body: input });
+  return data.session;
+}
+
+/** Joins the session at this table with the host's PIN. */
+export async function joinSession(qrToken: string, pin: string): Promise<TableSession> {
+  const data = await apiRequest<{ session: TableSession }>(`/api/qr/${qrToken}/join`, { method: "POST", body: { pin } });
   return data.session;
 }
