@@ -37,6 +37,13 @@ export const TABLE_STATUS_CONFIG: Record<TableStatus, TableStatusStyle> = {
     dotClass: "bg-surface",
     accentBarClass: "bg-primary",
   },
+  cleaning: {
+    label: "Cleaning",
+    legendLabel: "Cleaning",
+    badgeClass: "badge-neutral",
+    dotClass: "status-dot-muted",
+    accentBarClass: "bg-lavender",
+  },
   "reserved-soon": {
     label: "Reserved Soon",
     legendLabel: "Reserved Soon",
@@ -57,6 +64,7 @@ export const TABLE_STATUS_ORDER: TableStatus[] = [
   "free",
   "seated",
   "in-checkout",
+  "cleaning",
   "reserved-soon",
   "inactive",
 ];

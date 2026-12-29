@@ -5,16 +5,24 @@ import { ApiError } from "../api/client.ts";
 import { getMySession, getScannedTable, type ScannedTable, type TableSession } from "../api/qr.ts";
 import logoUrl from "../assets/logo.webp";
 import { CheckIn } from "../components/CheckIn.tsx";
+import { JoinTable } from "../components/JoinTable.tsx";
 import { MenuBrowser } from "../components/MenuBrowser.tsx";
+import { SessionActions } from "../components/SessionActions.tsx";
+import { SessionGuests } from "../components/SessionGuests.tsx";
+import { StartOrdering } from "../components/StartOrdering.tsx";
 import { Button } from "../components/ui/index.ts";
 import { useAuth } from "../hooks/useAuth.ts";
-import { formatLocalTime } from "../utils/booking.ts";
-import { tableAction } from "../utils/table-qr.ts";
+import { describeApiError } from "../utils/format.ts";
+import { sessionMessage, tableAction } from "../utils/table-qr.ts";
 
 /** The page a customer sees after scanning the QR code on a table's tablet. */
 export function TablePage({ qrToken }: { qrToken: string }) {
   const [table, setTable] = useState<ScannedTable | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [reloads, setReloads] = useState(0);
+  const [isOver, setIsOver] = useState(false);
+  const reload = useCallback(() => setReloads((count) => count + 1), []);
+  const handleEnded = useCallback(() => setIsOver(true), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -25,7 +33,7 @@ export function TablePage({ qrToken }: { qrToken: string }) {
         setErrorCode(error instanceof ApiError ? error.code : "NETWORK_ERROR");
       });
     return () => controller.abort();
-  }, [qrToken]);
+  }, [qrToken, reloads]);
 
   return (
     <div className="bg-app flex min-h-dvh flex-col">
@@ -36,11 +44,13 @@ export function TablePage({ qrToken }: { qrToken: string }) {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        {errorCode ? (
+        {isOver ? (
+          <VisitOver />
+        ) : errorCode ? (
           <TableError code={errorCode} />
         ) : table ? (
           <>
-            <TableHero table={table} qrToken={qrToken} />
+            <TableHero table={table} qrToken={qrToken} onOutdated={reload} onEnded={handleEnded} />
             <MenuBrowser />
           </>
         ) : (
@@ -51,14 +61,21 @@ export function TablePage({ qrToken }: { qrToken: string }) {
   );
 }
 
-function TableHero({ table, qrToken }: { table: ScannedTable; qrToken: string }) {
+interface TableHeroProps {
+  table: ScannedTable;
+  qrToken: string;
+  onOutdated: () => void;
+  onEnded: () => void;
+}
+
+function TableHero({ table, qrToken, onOutdated, onEnded }: TableHeroProps) {
   const { status, user } = useAuth();
   const navigate = useNavigate();
   const [session, setSession] = useState<TableSession | null>(null);
-  const [isCheckingIn, setIsCheckingIn] = useState(false);
-  const closeCheckIn = useCallback(() => setIsCheckingIn(false), []);
+  const [isOpen, setIsOpen] = useState(false);
+  const close = useCallback(() => setIsOpen(false), []);
   const { label, message } = session
-    ? { label: null, message: `You are checked in. The table is yours until ${formatLocalTime(session.endsAt)}.` }
+    ? { label: null, message: sessionMessage(table.tableType, session) }
     : tableAction(table);
   const customerId = user?.id;
 
@@ -72,18 +89,28 @@ function TableHero({ table, qrToken }: { table: ScannedTable; qrToken: string })
     return () => controller.abort();
   }, [qrToken, customerId, table.state]);
 
+  const handleSessionChange = useCallback(
+    (latest: TableSession | null) => {
+      if (latest) setSession(latest);
+      else onEnded();
+    },
+    [onEnded],
+  );
+
   const canCheckIn = table.tableType === "reservable" && table.state === "available";
 
   const handleAction = () => {
-    if (canCheckIn) {
-      setIsCheckingIn(true);
-      return;
-    }
-    if (!user) {
+    // Checking in has its own login form.
+    if (!canCheckIn && !user) {
       navigate("/login", { state: { from: `/t/${qrToken}` } });
       return;
     }
-    toast.info("This step is coming soon.");
+    setIsOpen(true);
+  };
+
+  const handleStarted = (started: TableSession) => {
+    setSession(started);
+    setIsOpen(false);
   };
 
   return (
@@ -104,17 +131,43 @@ function TableHero({ table, qrToken }: { table: ScannedTable; qrToken: string })
           ) : null}
         </>
       ) : null}
-      {isCheckingIn ? (
-        <CheckIn
+      {session ? <SessionGuests qrToken={qrToken} session={session} onChange={handleSessionChange} /> : null}
+      {session?.isHost ? (
+        <SessionActions qrToken={qrToken} session={session} onChange={handleSessionChange} />
+      ) : null}
+      {isOpen && table.state === "occupied" ? (
+        <JoinTable qrToken={qrToken} tableLabel={table.label} onJoined={handleStarted} onClose={close} />
+      ) : null}
+      {isOpen && canCheckIn ? (
+        <CheckIn qrToken={qrToken} tableLabel={table.label} onCheckedIn={handleStarted} onClose={close} />
+      ) : null}
+      {isOpen && table.state === "available" && !canCheckIn ? (
+        <StartOrdering
           qrToken={qrToken}
-          tableLabel={table.label}
-          onCheckedIn={(started) => {
-            setSession(started);
-            setIsCheckingIn(false);
+          table={table}
+          onStarted={handleStarted}
+          onTaken={() => {
+            setIsOpen(false);
+            toast.info(describeApiError("SESSION_ALREADY_STARTED"));
+            onOutdated();
           }}
-          onClose={closeCheckIn}
+          onClose={close}
         />
       ) : null}
+    </section>
+  );
+}
+
+function VisitOver() {
+  return (
+    <section role="status" className="surface-card rounded-3xl p-8 text-center">
+      <h1 className="text-heading text-xl font-extrabold">Thank you for visiting</h1>
+      <p className="text-secondary mt-2 text-sm leading-6">
+        Your visit has ended. To order again, scan the QR code on a table's screen.
+      </p>
+      <Link to="/menu" className="btn btn-secondary btn-sm mt-5">
+        Browse the menu
+      </Link>
     </section>
   );
 }

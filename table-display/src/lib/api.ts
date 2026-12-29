@@ -34,6 +34,8 @@ export interface DeviceTable {
   state: TableState;
   qrToken: string | null;
   cleaningUntil: string | null;
+  /** Typed on the phone to start a dine-in session. */
+  startCode: { code: string; expiresAt: string } | null;
 }
 
 export interface TableReservation {

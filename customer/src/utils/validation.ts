@@ -52,6 +52,16 @@ export const otpField = z
   .trim()
   .regex(/^\d{6}$/, "Enter the 6-digit code from your email.");
 
+export const startCodeField = z
+  .string()
+  .trim()
+  .regex(/^\d{4}$/, "Enter the 4-digit code from the table's screen.");
+
+export const joinPinField = z
+  .string()
+  .trim()
+  .regex(/^\d{4}$/, "Enter the 4-digit PIN from the host's phone.");
+
 export interface PasswordStrength {
   score: number;
   label: string;

@@ -18,6 +18,7 @@ jest.mock("../../../api/floors.ts", () => ({
   releaseTableReservation: jest.fn(),
   updateTableSplitMode: jest.fn(),
   forceCloseTableSession: jest.fn(),
+  markTableReady: jest.fn(),
   unpairTableScreen: jest.fn(),
 }));
 
@@ -283,6 +284,21 @@ describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)",
         expect.anything(),
       ),
     );
+  });
+
+  it("ends cleaning early with Mark Ready", async () => {
+    const user = userEvent.setup();
+    const cleaning = { ...sampleTables[0], status: "cleaning" as const, cleaningUntil: new Date().toISOString() };
+    jest.mocked(floorsApi.listFloorTables).mockResolvedValue([cleaning]);
+    jest.mocked(floorsApi.markTableReady).mockResolvedValue(sampleTables[0]);
+
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /Inspect table W-01/i }));
+    const drawer = await screen.findByRole("dialog", { name: /Table W-01 inspector/i });
+    expect(within(drawer).queryByRole("button", { name: /Seat Walk-In Party/i })).not.toBeInTheDocument();
+    await user.click(within(drawer).getByRole("button", { name: "Mark Ready" }));
+
+    await waitFor(() => expect(floorsApi.markTableReady).toHaveBeenCalledWith("table-w-01", expect.anything()));
   });
 
   it("FE-06: validates Quick Seat Walk-In on free table and starts session with valid input", async () => {

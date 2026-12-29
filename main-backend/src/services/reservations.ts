@@ -25,6 +25,19 @@ async function bookableVisit(startsAt: Date, now: Date) {
   return visit;
 }
 
+/** True if guests or cleaning keep a table from being free. Guests who stay late have it until they leave. */
+function isTaken(
+  other: { status: string; startsAt: Date; endsAt: Date },
+  visit: { startsAt: Date; endsAt: Date },
+  now: Date,
+) {
+  const isLate = other.status === 'seated' && other.endsAt < now;
+  return bookingsClash({ startsAt: other.startsAt, endsAt: isLate ? now : other.endsAt }, visit);
+}
+
+const isStillCleaning = (table: { cleaningUntil?: Date | null }, startsAt: Date) =>
+  Boolean(table.cleaningUntil && table.cleaningUntil > startsAt);
+
 /** The days and times customers can choose from. Tables may still be taken. */
 export async function listBookingTimes(now = new Date()) {
   const { timezone, bookingHours, defaultVisitMinutes } = await getRestaurantSettings();
@@ -58,11 +71,11 @@ export async function findFreeTables(
   }).exec();
   const isChanging = (other: (typeof otherVisits)[number]) =>
     other.id === input.changingId && String(other.hostCustomerId) === input.customerId;
-  const clashing = otherVisits.filter((other) => !isChanging(other) && bookingsClash(other, visit));
+  const clashing = otherVisits.filter((other) => !isChanging(other) && isTaken(other, visit, now));
   const takenTableIds = new Set(clashing.map((other) => String(other.tableId)));
 
   return tables
-    .filter((table) => !takenTableIds.has(table.id))
+    .filter((table) => !takenTableIds.has(table.id) && !isStillCleaning(table, visit.startsAt))
     .map(({ id, label, hall, capacity }) => ({ id, label, hall, capacity }));
 }
 
@@ -102,7 +115,9 @@ async function claimTable(
   })
     .session(transaction)
     .exec();
-  if (otherVisits.some((other) => bookingsClash(other, visit))) throw new HttpError(409, 'TABLE_ALREADY_BOOKED');
+  if (isStillCleaning(table, visit.startsAt) || otherVisits.some((other) => isTaken(other, visit, now))) {
+    throw new HttpError(409, 'TABLE_ALREADY_BOOKED');
+  }
   return table;
 }
 

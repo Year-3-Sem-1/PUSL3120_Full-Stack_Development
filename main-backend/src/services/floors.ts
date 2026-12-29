@@ -3,7 +3,9 @@ import { Customer } from '../model/accounts.js';
 import { Cart, type CartData } from '../model/cart.js';
 import { Checkout, type CheckoutData, type SplitMode } from '../model/checkout.js';
 import { DiningTable, TableVisit, type DiningTableData, type TableType, type TableVisitData } from '../model/dining.js';
+import { notifySessionChanged } from '../sockets/index.js';
 import { getRestaurantSettings } from './settings.js';
+import { startCleaning } from './table-qr.js';
 import { HttpError, isDuplicateKey } from '../utils/http-error.js';
 
 const HALL_DISPLAY: Record<TableType, string> = {
@@ -54,7 +56,7 @@ type VisitDoc = HydratedDocument<TableVisitData>;
 type CartDoc = HydratedDocument<CartData>;
 type CheckoutDoc = HydratedDocument<CheckoutData>;
 
-export type LiveTableStatus = 'free' | 'seated' | 'in-checkout' | 'reserved-soon' | 'inactive';
+export type LiveTableStatus = 'free' | 'seated' | 'in-checkout' | 'cleaning' | 'reserved-soon' | 'inactive';
 
 export interface AdminFloorTableView {
   id: string;
@@ -83,6 +85,8 @@ export interface AdminFloorTableView {
     time: string;
     joinPin: string;
   } | null;
+  /** When cleaning ends, or null if the table isn't being cleaned. */
+  cleaningUntil: Date | null;
   /** The paired table-display tablet, or null if none is paired. */
   displayDevice: { pairedAt: Date; lastSeenAt: Date } | null;
 }
@@ -147,11 +151,15 @@ async function hydrateAdminTables(tables: TableDoc[]): Promise<AdminFloorTableVi
     const cart = activeVisit ? (cartByVisit.get(activeVisit._id.toString()) ?? null) : null;
     const checkout = cart?.activeCheckoutId ? (checkoutById.get(cart.activeCheckoutId.toString()) ?? null) : null;
 
+    const cleaningUntil = table.cleaningUntil && table.cleaningUntil > now ? table.cleaningUntil : null;
+
     let status: LiveTableStatus = 'free';
     if (!table.isActive) {
       status = 'inactive';
     } else if (activeVisit) {
       status = cart?.status === 'in-checkout' || checkout ? 'in-checkout' : 'seated';
+    } else if (cleaningUntil) {
+      status = 'cleaning';
     } else if (upcomingVisit) {
       status = 'reserved-soon';
     }
@@ -204,6 +212,7 @@ async function hydrateAdminTables(tables: TableDoc[]): Promise<AdminFloorTableVi
       status,
       session,
       upcomingReservation,
+      cleaningUntil,
       displayDevice: table.displayDevice
         ? { pairedAt: table.displayDevice.pairedAt, lastSeenAt: table.displayDevice.lastSeenAt }
         : null,
@@ -377,7 +386,7 @@ export async function startAdminWalkInSession(tableId: string, input: { hostName
 
     await DiningTable.updateOne(
       { _id: table._id },
-      { $set: { activeVisitId: visit._id } },
+      { $set: { activeVisitId: visit._id, cleaningUntil: null } },
       { session: transaction },
     ).exec();
   });
@@ -437,7 +446,7 @@ export async function seatAdminReservation(tableId: string) {
 
     await DiningTable.updateOne(
       { _id: table._id },
-      { $set: { activeVisitId: reservation._id } },
+      { $set: { activeVisitId: reservation._id, cleaningUntil: null } },
       { session: transaction },
     ).exec();
   });
@@ -517,6 +526,7 @@ export async function forceCloseAdminSession(tableId: string) {
 
   const now = new Date();
   const visitIds = activeVisits.map((visit) => visit._id);
+  const carts = await Cart.find({ visitId: { $in: visitIds }, status: { $ne: 'closed' } }).exec();
 
   await mongoose.connection.transaction(async (transaction) => {
     await TableVisit.updateMany(
@@ -537,9 +547,18 @@ export async function forceCloseAdminSession(tableId: string) {
       { session: transaction },
     ).exec();
 
-    await DiningTable.updateOne({ _id: table._id }, { $set: { activeVisitId: null } }, { session: transaction }).exec();
+    await DiningTable.updateOne({ _id: table._id }, { $set: startCleaning(now) }, { session: transaction }).exec();
   });
 
+  notifySessionChanged(carts.flatMap((cart) => cart.participants));
+  return getAdminFloorTableById(tableId);
+}
+
+/** Ends cleaning early. The tablet then shows a new QR code. */
+export async function markAdminTableReady(tableId: string) {
+  assertObjectId(tableId);
+  const now = new Date();
+  await DiningTable.updateOne({ _id: tableId, cleaningUntil: { $gt: now } }, { $set: { cleaningUntil: now } }).exec();
   return getAdminFloorTableById(tableId);
 }
 

@@ -28,6 +28,9 @@ import {
   getSessionTotalLkr,
 } from "./statusConfig.ts";
 
+const formatClock = (date: string) =>
+  new Date(date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
 interface TableInspectorDrawerProps {
   table: FloorTable | null;
   modalOpen: boolean;
@@ -37,6 +40,7 @@ interface TableInspectorDrawerProps {
   onEditTable: (table: FloorTable) => void;
   onSeatReservation: (table: FloorTable) => void;
   onReleaseReservation: (table: FloorTable) => void;
+  onMarkReady: (table: FloorTable) => void;
   onStartWalkIn: (table: FloorTable, hostName: string, partySize: number) => void;
   onToggleActive: (table: FloorTable, nextActive: boolean) => void;
   onRequestDeleteTable: (table: FloorTable) => void;
@@ -51,6 +55,7 @@ export function TableInspectorDrawer({
   onEditTable,
   onSeatReservation,
   onReleaseReservation,
+  onMarkReady,
   onStartWalkIn,
   onToggleActive,
   onRequestDeleteTable,
@@ -329,6 +334,22 @@ export function TableInspectorDrawer({
                 </div>
               </section>
             </>
+          ) : table.status === "cleaning" ? (
+            <section className="surface-muted rounded-2xl p-5 text-center">
+              <p className="text-heading text-sm font-extrabold">Table is being cleaned</p>
+              <p className="text-secondary mt-1.5 text-xs leading-5">
+                {table.cleaningUntil ? `Ready at ${formatClock(table.cleaningUntil)}. ` : ""}
+                Its screen shows a new QR code after that.
+              </p>
+              {table.upcomingReservation ? (
+                <p className="text-heading mt-2 text-xs font-bold">
+                  Next: {table.upcomingReservation.hostName} at {table.upcomingReservation.time}
+                </p>
+              ) : null}
+              <button type="button" onClick={() => onMarkReady(table)} className="btn btn-primary btn-sm mt-4">
+                Mark Ready
+              </button>
+            </section>
           ) : table.upcomingReservation ? (
             <section className="surface-lavender rounded-2xl p-4">
               <div className="flex items-center justify-between gap-2">
