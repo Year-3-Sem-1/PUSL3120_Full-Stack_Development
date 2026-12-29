@@ -100,6 +100,17 @@ export async function unpairTableScreen(id: string): Promise<FloorTable> {
   return data.table;
 }
 
+/** Ends cleaning early, so the table can be used right away. */
+export async function markTableReady(id: string): Promise<FloorTable> {
+  const data = await apiRequest<{ table: FloorTable }>(
+    `/api/admin/tables/${encodeURIComponent(id)}/mark-ready`,
+    {
+      method: "POST",
+    },
+  );
+  return data.table;
+}
+
 export async function forceCloseTableSession(id: string): Promise<FloorTable> {
   const data = await apiRequest<{ table: FloorTable }>(
     `/api/admin/tables/${encodeURIComponent(id)}/force-close`,

@@ -18,6 +18,8 @@ export interface TableSession {
   partySize: number;
   endsAt: string;
   isHost: boolean;
+  /** True for the host of a booking that is about to end. */
+  canExtend: boolean;
   /** Only the host gets it, and only for a group. */
   joinPin: string | null;
   participants: { name: string; isHost: boolean }[];
@@ -48,6 +50,17 @@ export async function requestStartCode(qrToken: string): Promise<number> {
 export async function startDineIn(qrToken: string, input: { code: string; partySize: number }): Promise<TableSession> {
   const data = await apiRequest<{ session: TableSession }>(`/api/qr/${qrToken}/start`, { method: "POST", body: input });
   return data.session;
+}
+
+/** Keeps a booked table for 20 more minutes. */
+export async function extendSession(qrToken: string): Promise<TableSession> {
+  const data = await apiRequest<{ session: TableSession }>(`/api/qr/${qrToken}/extend`, { method: "POST" });
+  return data.session;
+}
+
+/** Ends the session for everyone at the table. */
+export async function endSession(qrToken: string): Promise<void> {
+  await apiRequest<void>(`/api/qr/${qrToken}/end`, { method: "POST" });
 }
 
 /** Joins the session at this table with the host's PIN. */

@@ -10,7 +10,7 @@ export function isQrToken(code: string): boolean {
 
 export function sessionMessage(
   tableType: ScannedTable["tableType"],
-  { partySize, endsAt, isHost, participants }: Omit<TableSession, "id" | "joinPin">,
+  { partySize, endsAt, isHost, participants }: Pick<TableSession, "partySize" | "endsAt" | "isHost" | "participants">,
 ): string {
   if (!isHost) return `You have joined ${firstNameOf(participants.find((person) => person.isHost)?.name)}'s table.`;
   if (tableType === "reservable") {

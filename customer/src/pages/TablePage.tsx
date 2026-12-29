@@ -7,6 +7,7 @@ import logoUrl from "../assets/logo.webp";
 import { CheckIn } from "../components/CheckIn.tsx";
 import { JoinTable } from "../components/JoinTable.tsx";
 import { MenuBrowser } from "../components/MenuBrowser.tsx";
+import { SessionActions } from "../components/SessionActions.tsx";
 import { SessionGuests } from "../components/SessionGuests.tsx";
 import { StartOrdering } from "../components/StartOrdering.tsx";
 import { Button } from "../components/ui/index.ts";
@@ -19,7 +20,9 @@ export function TablePage({ qrToken }: { qrToken: string }) {
   const [table, setTable] = useState<ScannedTable | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
+  const [isOver, setIsOver] = useState(false);
   const reload = useCallback(() => setReloads((count) => count + 1), []);
+  const handleEnded = useCallback(() => setIsOver(true), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -41,11 +44,13 @@ export function TablePage({ qrToken }: { qrToken: string }) {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        {errorCode ? (
+        {isOver ? (
+          <VisitOver />
+        ) : errorCode ? (
           <TableError code={errorCode} />
         ) : table ? (
           <>
-            <TableHero table={table} qrToken={qrToken} onOutdated={reload} />
+            <TableHero table={table} qrToken={qrToken} onOutdated={reload} onEnded={handleEnded} />
             <MenuBrowser />
           </>
         ) : (
@@ -60,9 +65,10 @@ interface TableHeroProps {
   table: ScannedTable;
   qrToken: string;
   onOutdated: () => void;
+  onEnded: () => void;
 }
 
-function TableHero({ table, qrToken, onOutdated }: TableHeroProps) {
+function TableHero({ table, qrToken, onOutdated, onEnded }: TableHeroProps) {
   const { status, user } = useAuth();
   const navigate = useNavigate();
   const [session, setSession] = useState<TableSession | null>(null);
@@ -85,10 +91,10 @@ function TableHero({ table, qrToken, onOutdated }: TableHeroProps) {
 
   const handleSessionChange = useCallback(
     (latest: TableSession | null) => {
-      setSession(latest);
-      if (!latest) onOutdated();
+      if (latest) setSession(latest);
+      else onEnded();
     },
-    [onOutdated],
+    [onEnded],
   );
 
   const canCheckIn = table.tableType === "reservable" && table.state === "available";
@@ -126,6 +132,9 @@ function TableHero({ table, qrToken, onOutdated }: TableHeroProps) {
         </>
       ) : null}
       {session ? <SessionGuests qrToken={qrToken} session={session} onChange={handleSessionChange} /> : null}
+      {session?.isHost ? (
+        <SessionActions qrToken={qrToken} session={session} onChange={handleSessionChange} />
+      ) : null}
       {isOpen && table.state === "occupied" ? (
         <JoinTable qrToken={qrToken} tableLabel={table.label} onJoined={handleStarted} onClose={close} />
       ) : null}
@@ -145,6 +154,20 @@ function TableHero({ table, qrToken, onOutdated }: TableHeroProps) {
           onClose={close}
         />
       ) : null}
+    </section>
+  );
+}
+
+function VisitOver() {
+  return (
+    <section role="status" className="surface-card rounded-3xl p-8 text-center">
+      <h1 className="text-heading text-xl font-extrabold">Thank you for visiting</h1>
+      <p className="text-secondary mt-2 text-sm leading-6">
+        Your visit has ended. To order again, scan the QR code on a table's screen.
+      </p>
+      <Link to="/menu" className="btn btn-secondary btn-sm mt-5">
+        Browse the menu
+      </Link>
     </section>
   );
 }

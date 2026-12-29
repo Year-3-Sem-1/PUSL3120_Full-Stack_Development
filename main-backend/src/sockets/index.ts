@@ -58,9 +58,10 @@ export function notifyTableChanged(tableId: string) {
   io?.to([tableRoom(tableId), bookingRoom]).emit('table:changed');
 }
 
-/** Tells everyone in a table session to fetch it again, for example when a friend joins. */
-export function notifySessionChanged(customerIds: string[]) {
+/** Tells everyone in a table session to fetch it again, for example when a friend joins or the host ends it. */
+export function notifySessionChanged(participants: { customerId?: unknown }[]) {
+  const rooms = participants.flatMap(({ customerId }) => (customerId ? [customerRoom(String(customerId))] : []));
   // Without rooms, socket.io would send this to everyone.
-  if (customerIds.length === 0) return;
-  io?.to(customerIds.map(customerRoom)).emit('session:changed');
+  if (rooms.length === 0) return;
+  io?.to(rooms).emit('session:changed');
 }

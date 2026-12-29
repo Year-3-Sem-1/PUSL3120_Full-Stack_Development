@@ -2,20 +2,25 @@ import { randomInt } from 'node:crypto';
 import mongoose, { type ClientSession } from 'mongoose';
 import { Customer } from '../model/accounts.js';
 import { Cart, type CartData } from '../model/cart.js';
-import { DiningTable, TableVisit } from '../model/dining.js';
+import { DiningTable, TableVisit, type VisitType } from '../model/dining.js';
 import { notifySessionChanged, notifyTableChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
+import { bookingsClash, fitsBookingHours } from './booking-rules.js';
 import { findTableByQrToken } from './qr.js';
 import { getRestaurantSettings } from './settings.js';
 import { currentStartCode, tableState } from './table-display.js';
+import { startCleaning } from './table-qr.js';
 
 const checkInEarlyMinutes = 15;
 const startCodeMinutes = 2;
+const extendFromMinutes = 15;
+const extendMinutes = 20;
 
 const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60_000);
 
 type Visit = {
   id: string;
+  visitType: VisitType;
   partySize: number;
   joinPin: string;
   endsAt: Date;
@@ -23,13 +28,18 @@ type Visit = {
 };
 type Participants = CartData['participants'];
 
-function sessionSummary(visit: Visit, participants: Participants, customerId: string) {
+/** Only bookings have an end time to move, and only shortly before it. */
+const canExtend = ({ visitType, endsAt }: Pick<Visit, 'visitType' | 'endsAt'>, now: Date) =>
+  visitType === 'reservation' && endsAt <= addMinutes(now, extendFromMinutes);
+
+function sessionSummary(visit: Visit, participants: Participants, customerId: string, now: Date) {
   const isHost = String(visit.hostCustomerId) === customerId;
   return {
     id: visit.id,
     partySize: visit.partySize,
     endsAt: visit.endsAt,
     isHost,
+    canExtend: isHost && canExtend(visit, now),
     // Only the host decides who joins.
     joinPin: isHost && visit.partySize > 1 ? visit.joinPin : null,
     participants: participants.map(({ displayName, isHost }) => ({ name: displayName, isHost })),
@@ -60,13 +70,29 @@ async function openCart(
   return cart?.participants ?? [];
 }
 
+const findSeatedVisit = (table: { activeVisitId?: mongoose.Types.ObjectId | null }) =>
+  TableVisit.findOne({ _id: table.activeVisitId ?? null, status: 'seated' }).exec();
+
 /** The session at the scanned table, or null if this customer is not part of it. */
-export async function getMySession(qrToken: string, customerId: string) {
+export async function getMySession(qrToken: string, customerId: string, now = new Date()) {
   const table = await findTableByQrToken(qrToken);
-  const visit = await TableVisit.findOne({ _id: table.activeVisitId ?? null, status: 'seated' }).exec();
+  const visit = await findSeatedVisit(table);
   if (!visit) return null;
   const cart = await Cart.findOne({ visitId: visit._id, 'participants.customerId': customerId }).exec();
-  return cart ? sessionSummary(visit, cart.participants, customerId) : null;
+  return cart ? sessionSummary(visit, cart.participants, customerId, now) : null;
+}
+
+/**
+ * When a booking is given up. Checking in needs the QR code that comes after
+ * cleaning, so if the guests before stayed late, the time counts from then.
+ */
+function checkInCloses(
+  startsAt: Date,
+  table: { cleaningUntil?: Date | null; qrTokenIssuedAt?: Date | null },
+  noShowCancelMinutes: number,
+) {
+  const readyAt = [startsAt, table.cleaningUntil, table.qrTokenIssuedAt].map((date) => date?.getTime() ?? 0);
+  return addMinutes(new Date(Math.max(...readyAt)), noShowCancelMinutes);
 }
 
 /** Explains why check-in isn't possible. It only ever mentions the customer's own bookings. */
@@ -91,18 +117,20 @@ export async function checkIn(input: { qrToken: string; customer: SessionCustome
   if (!table.isActive) throw new HttpError(409, 'TABLE_NOT_ACTIVE');
 
   // The first try may have worked even though its answer never arrived.
-  const current = await getMySession(qrToken, customer.id);
+  const current = await getMySession(qrToken, customer.id, now);
   if (current) return current;
 
   const { noShowCancelMinutes } = await getRestaurantSettings();
-  const booking = await TableVisit.findOne({
+  const bookings = await TableVisit.find({
     tableId: table._id,
     hostCustomerId: customer.id,
     status: 'reserved',
-    startsAt: { $lte: addMinutes(now, checkInEarlyMinutes), $gt: addMinutes(now, -noShowCancelMinutes) },
+    startsAt: { $lte: addMinutes(now, checkInEarlyMinutes) },
+    endsAt: { $gt: now },
   })
     .sort({ startsAt: 1 })
     .exec();
+  const booking = bookings.find(({ startsAt }) => checkInCloses(startsAt, table, noShowCancelMinutes) > now);
   if (!booking) throw await checkInProblem(table._id, customer.id, now);
 
   const participants = await mongoose.connection.transaction(async (transaction) => {
@@ -125,7 +153,7 @@ export async function checkIn(input: { qrToken: string; customer: SessionCustome
   });
 
   notifyTableChanged(table.id);
-  return sessionSummary(booking, participants, customer.id);
+  return sessionSummary(booking, participants, customer.id, now);
 }
 
 /** The scanned dine-in table, if a session can start on it now. */
@@ -173,7 +201,7 @@ export async function startDineIn(
   const { qrToken, customer, code, partySize } = input;
 
   // The first try may have worked even though its answer never arrived.
-  const current = await getMySession(qrToken, customer.id);
+  const current = await getMySession(qrToken, customer.id, now);
   if (current) return current;
 
   const table = await freeDineInTable(qrToken, now);
@@ -210,7 +238,7 @@ export async function startDineIn(
   });
 
   notifyTableChanged(table.id);
-  return sessionSummary(visit, participants, customer.id);
+  return sessionSummary(visit, participants, customer.id, now);
 }
 
 /** Adds a friend to the session at the scanned table, if they know the host's PIN. */
@@ -219,11 +247,11 @@ export async function joinSession(
   now = new Date(),
 ) {
   const { qrToken, customer, pin } = input;
-  const current = await getMySession(qrToken, customer.id);
+  const current = await getMySession(qrToken, customer.id, now);
   if (current) return current;
 
   const table = await findTableByQrToken(qrToken);
-  const visit = await TableVisit.findOne({ _id: table.activeVisitId ?? null, status: 'seated' }).exec();
+  const visit = await findSeatedVisit(table);
   if (!visit) throw new HttpError(409, 'NO_SESSION_HERE');
   if (visit.partySize === 1) throw new HttpError(409, 'SESSION_NOT_SHARED');
   if (visit.joinPin !== pin) throw new HttpError(400, 'WRONG_PIN');
@@ -241,13 +269,89 @@ export async function joinSession(
   ).exec();
   if (!cart) {
     // Joined already, when the button was pressed twice.
-    const joined = await getMySession(qrToken, customer.id);
+    const joined = await getMySession(qrToken, customer.id, now);
     if (joined) return joined;
     throw new HttpError(409, 'SESSION_FULL');
   }
 
-  notifySessionChanged(cart.participants.flatMap(({ customerId }) => (customerId ? [String(customerId)] : [])));
-  return sessionSummary(visit, cart.participants, customer.id);
+  notifySessionChanged(cart.participants);
+  return sessionSummary(visit, cart.participants, customer.id, now);
+}
+
+/** The session at the scanned table, if this customer is its host. */
+async function findHostedSession(qrToken: string, customerId: string) {
+  const table = await findTableByQrToken(qrToken);
+  const visit = await findSeatedVisit(table);
+  if (!visit) throw new HttpError(409, 'NO_SESSION_HERE');
+  if (String(visit.hostCustomerId) !== customerId) throw new HttpError(403, 'HOST_ONLY');
+  return { table, visit };
+}
+
+/** Ends the session for everyone at the table and starts cleaning. */
+export async function endSession(input: { qrToken: string; customerId: string }, now = new Date()) {
+  const { table, visit } = await findHostedSession(input.qrToken, input.customerId);
+
+  const cart = await mongoose.connection.transaction(async (transaction) => {
+    const freed = await DiningTable.findOneAndUpdate(
+      { _id: table._id, activeVisitId: visit._id },
+      { $set: startCleaning(now) },
+      { session: transaction },
+    ).exec();
+    if (!freed) throw new HttpError(409, 'NO_SESSION_HERE');
+
+    await TableVisit.updateOne(
+      { _id: visit._id },
+      { $set: { status: 'closed', closedAt: now } },
+      { session: transaction },
+    ).exec();
+    return Cart.findOneAndUpdate(
+      { visitId: visit._id },
+      { $set: { status: 'closed', activeCheckoutId: null } },
+      { session: transaction },
+    ).exec();
+  });
+
+  notifyTableChanged(table.id);
+  notifySessionChanged(cart?.participants ?? []);
+}
+
+/** Gives a booking 20 more minutes, if the next guests and closing time leave room for it. */
+export async function extendSession(input: { qrToken: string; customerId: string }, now = new Date()) {
+  const { table, visit } = await findHostedSession(input.qrToken, input.customerId);
+  if (visit.visitType !== 'reservation') throw new HttpError(409, 'NOTHING_TO_EXTEND');
+  const { bookingHours, timezone } = await getRestaurantSettings();
+
+  await mongoose.connection.transaction(async (transaction) => {
+    // First on purpose, like in claimTable: extending and booking the same table have to wait for each other.
+    await DiningTable.updateOne({ _id: table._id }, { $inc: { holdCount: 1 } }, { session: transaction }).exec();
+
+    const current = await TableVisit.findOne({ _id: visit._id, status: 'seated' }).session(transaction).exec();
+    if (!current) throw new HttpError(409, 'NO_SESSION_HERE');
+    if (!canExtend(current, now)) throw new HttpError(409, 'EXTEND_TOO_EARLY');
+
+    const from = current.endsAt > now ? current.endsAt : now;
+    const longer = { startsAt: current.startsAt, endsAt: addMinutes(from, extendMinutes) };
+    if (!fitsBookingHours(longer, bookingHours, timezone)) throw new HttpError(409, 'CLOSING_SOON');
+
+    const nextVisits = await TableVisit.find({
+      tableId: table._id,
+      $or: [
+        { status: 'reserved', endsAt: { $gt: now } },
+        { status: 'held', heldUntil: { $gt: now } },
+      ],
+    })
+      .session(transaction)
+      .exec();
+    if (nextVisits.some((next) => bookingsClash(next, longer))) throw new HttpError(409, 'BOOKED_NEXT');
+
+    current.endsAt = longer.endsAt;
+    await current.save({ session: transaction });
+  });
+
+  const cart = await Cart.findOne({ visitId: visit._id }).exec();
+  notifyTableChanged(table.id);
+  notifySessionChanged(cart?.participants ?? []);
+  return getMySession(input.qrToken, input.customerId, now);
 }
 
 /**
@@ -262,7 +366,11 @@ export async function releaseNoShows(now = new Date()) {
     endsAt: { $gt: now },
   };
 
-  for (const { _id } of await TableVisit.find(missed).select('_id').exec()) {
+  for (const { _id, tableId, startsAt } of await TableVisit.find(missed).select('tableId startsAt').exec()) {
+    const table = await DiningTable.findById(tableId).exec();
+    // Nobody could check in while the guests before were still there.
+    if (table?.activeVisitId || (table && checkInCloses(startsAt, table, noShowCancelMinutes) > now)) continue;
+
     const released = await mongoose.connection.transaction(async (transaction) => {
       const visit = await TableVisit.findOneAndUpdate(
         { ...missed, _id },

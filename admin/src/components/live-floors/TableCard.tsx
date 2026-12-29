@@ -130,7 +130,7 @@ export function TableCard({ table, selected, onSelect, onViewQr, onEdit, onUnpai
           ) : (
             <div className="flex h-full items-center justify-between gap-2 py-1">
               <span className="text-secondary font-semibold">
-                {isInactive ? "Disabled from service" : "Ready for guests"}
+                {isInactive ? "Disabled from service" : table.status === "cleaning" ? "Being cleaned" : "Ready for guests"}
               </span>
               <span className="text-secondary text-[0.68rem] font-bold opacity-0 transition-opacity group-hover:opacity-100">
                 Inspect →

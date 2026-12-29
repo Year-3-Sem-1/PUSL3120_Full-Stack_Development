@@ -1,8 +1,17 @@
 import { randomBytes } from 'node:crypto';
 import type mongoose from 'mongoose';
 import { DiningTable } from '../model/dining.js';
+import { cleaningMinutes } from './booking-rules.js';
 
 const newQrToken = () => randomBytes(32).toString('base64url');
+
+/** What changes on a table when its session ends. The old QR stops working, and a new one comes after cleaning. */
+export const startCleaning = (now: Date) => ({
+  activeVisitId: null,
+  qrToken: null,
+  qrTokenIssuedAt: null,
+  cleaningUntil: new Date(now.getTime() + cleaningMinutes * 60_000),
+});
 
 type QrTableFields = {
   _id: mongoose.Types.ObjectId;

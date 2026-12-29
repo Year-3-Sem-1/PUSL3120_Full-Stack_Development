@@ -14,7 +14,13 @@ import {
   User,
 } from '../../../src/model/index.js';
 import { createAuthService } from '../../../src/services/auth.js';
-import { joinSession, releaseNoShows, showStartCode, startDineIn } from '../../../src/services/table-sessions.js';
+import {
+  endSession,
+  joinSession,
+  releaseNoShows,
+  showStartCode,
+  startDineIn,
+} from '../../../src/services/table-sessions.js';
 import { startSockets } from '../../../src/sockets/index.js';
 import { customerToken, PASSWORD, staffToken, uniqueEmail } from '../../helpers/accounts.js';
 import { app, setUpTestApp } from '../../helpers/app.js';
@@ -123,19 +129,44 @@ describe('table screen sockets', () => {
 });
 
 describe('live table sessions', () => {
+  const connect = async () => {
+    const email = uniqueEmail('guest');
+    const { socket, seen } = await listen({ accessToken: await customerToken(email) });
+    socket.on('session:changed', (...data) => {
+      expect(data).toEqual([]);
+      seen.sessions += 1;
+    });
+    const customer = await Customer.findOne({ email }).orFail().exec();
+    return { socket, seen, customer: { id: customer.id as string, name: customer.name } };
+  };
+
+  it.each(['the host', 'an admin'])('tells the guests and the tablet when %s ends it', async (who) => {
+    const { table, ...tablet } = await connectedTablet();
+    const [host, friend, stranger] = [await connect(), await connect(), await connect()];
+    const { qrToken } = await DiningTable.findById(table.id).orFail().exec();
+    await showStartCode(String(qrToken));
+    const { startCode } = await DiningTable.findById(table.id).orFail().exec();
+    const start = { qrToken: String(qrToken), customer: host.customer, code: String(startCode), partySize: 2 };
+    const { joinPin } = await startDineIn(start);
+    await joinSession({ qrToken: String(qrToken), customer: friend.customer, pin: String(joinPin) });
+
+    if (who === 'the host') await endSession({ qrToken: String(qrToken), customerId: host.customer.id });
+    else
+      await request(app)
+        .post(`/api/admin/tables/${table.id}/force-close`)
+        .set('Authorization', `Bearer ${await staffToken('admin')}`)
+        .expect(200);
+
+    await hangUp(tablet, host, friend, stranger);
+    expect(tablet.seen.messages).toBe(3); // The code, the start and the end.
+    expect(host.seen.sessions).toBe(2); // The friend joining and the end.
+    expect(friend.seen.sessions).toBe(2);
+    expect(stranger.seen.sessions).toBe(0);
+  });
+
   it('tells only the people in the session when a friend joins', async () => {
     const qrToken = 's'.repeat(43);
     const table = await createTable({ qrToken });
-    const connect = async () => {
-      const email = uniqueEmail('guest');
-      const { socket, seen } = await listen({ accessToken: await customerToken(email) });
-      socket.on('session:changed', (...data) => {
-        expect(data).toEqual([]);
-        seen.sessions += 1;
-      });
-      const customer = await Customer.findOne({ email }).orFail().exec();
-      return { socket, seen, customer: { id: customer.id as string, name: customer.name } };
-    };
     const [host, friend, stranger] = [await connect(), await connect(), await connect()];
     await showStartCode(qrToken);
     const { startCode } = await DiningTable.findById(table.id).orFail().exec();
@@ -242,7 +273,10 @@ describe('live tables while booking', () => {
   it('tells the tablet when nobody came', async () => {
     const connected = await connectedTablet(reservable);
     const { id } = await book(connected.table.id);
-    await TableVisit.updateOne({ _id: id }, { $set: { startsAt: new Date(Date.now() - 21 * 60_000) } }).exec();
+    const startsAt = new Date(Date.now() - 21 * 60_000);
+    await TableVisit.updateOne({ _id: id }, { $set: { startsAt } }).exec();
+    // The QR code has been on the tablet since before the booking started.
+    await DiningTable.updateOne({ _id: connected.table.id }, { $set: { qrTokenIssuedAt: startsAt } }).exec();
     await releaseNoShows();
     await releaseNoShows(); // Already released, so nothing changes.
 

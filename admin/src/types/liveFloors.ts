@@ -1,6 +1,6 @@
 export type HallType = "walk-in" | "reservable";
 
-export type TableStatus = "free" | "seated" | "in-checkout" | "reserved-soon" | "inactive";
+export type TableStatus = "free" | "seated" | "in-checkout" | "cleaning" | "reserved-soon" | "inactive";
 
 export type VisitType = "walk-in" | "reservation";
 
@@ -50,6 +50,8 @@ export interface FloorTable {
   status: TableStatus;
   session: ActiveSession | null;
   upcomingReservation: UpcomingReservation | null;
+  /** ISO timestamp of when cleaning ends, or null if the table isn't being cleaned. */
+  cleaningUntil?: string | null;
   /** The table-display tablet paired to this table, or null if none. */
   displayDevice?: TableScreen | null;
 }

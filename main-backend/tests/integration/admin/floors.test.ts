@@ -144,7 +144,7 @@ describe('Live Floors & QR Table API (Backend)', () => {
     expect(deleteFree.body.label).toBe('W-09');
   });
 
-  it('BE-06: force-closes an active session and returns the table to free', async () => {
+  it('BE-06: force-closes an active session and starts cleaning the table', async () => {
     const tableId = new Types.ObjectId();
     const visitId = new Types.ObjectId();
     mockState.tables.push(makeTable({ _id: tableId, label: 'R-01', activeVisitId: visitId }));
@@ -169,7 +169,7 @@ describe('Live Floors & QR Table API (Backend)', () => {
       .set('Authorization', 'Bearer admin-token');
 
     expect(res.status).toBe(200);
-    expect(res.body.table.status).toBe('free');
+    expect(res.body.table.status).toBe('cleaning');
     expect(res.body.table.session).toBeNull();
     expect(mockState.visits[0].status).toBe('closed');
   });

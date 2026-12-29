@@ -70,6 +70,7 @@ describe('checking in', () => {
         partySize: 2,
         endsAt: booking.endsAt.toISOString(),
         isHost: true,
+        canExtend: false,
         joinPin: '1234',
         participants: [{ name: me.name, isHost: true }],
       },

@@ -115,6 +115,7 @@ describe('starting a dine-in session', () => {
         partySize: 3,
         endsAt: expect.any(String),
         isHost: true,
+        canExtend: false,
         joinPin: expect.stringMatching(/^\d{4}$/),
         participants: [{ name: me.name, isHost: true }],
       },

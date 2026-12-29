@@ -4,7 +4,15 @@ import { currentUser, requireAuth } from '../middleware/authentication.js';
 import { requireRoles } from '../middleware/authorization.js';
 import { type AuthService, confirmCustomerPassword } from '../services/auth.js';
 import { getScannedTable } from '../services/qr.js';
-import { checkIn, getMySession, joinSession, showStartCode, startDineIn } from '../services/table-sessions.js';
+import {
+  checkIn,
+  endSession,
+  extendSession,
+  getMySession,
+  joinSession,
+  showStartCode,
+  startDineIn,
+} from '../services/table-sessions.js';
 import { checkInSchema, joinSessionSchema, startDineInSchema } from '../validators/table-sessions.js';
 
 // Routes a customer's phone uses after scanning the QR code on a table.
@@ -62,6 +70,16 @@ export function qrRoutes(auth: AuthService) {
     const { pin } = joinSessionSchema.parse(request.body);
     const customer = currentUser(request);
     response.json({ session: await joinSession({ qrToken: String(request.params.qrToken), customer, pin }) });
+  });
+
+  router.post('/:qrToken/extend', ...customerOnly, async (request, response) => {
+    const input = { qrToken: String(request.params.qrToken), customerId: currentUser(request).id };
+    response.json({ session: await extendSession(input) });
+  });
+
+  router.post('/:qrToken/end', ...customerOnly, async (request, response) => {
+    await endSession({ qrToken: String(request.params.qrToken), customerId: currentUser(request).id });
+    response.sendStatus(204);
   });
 
   return router;

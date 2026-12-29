@@ -8,6 +8,7 @@ import {
   forceCloseTableSession,
   unpairTableScreen,
   listFloorTables,
+  markTableReady,
   releaseTableReservation,
   seatTableReservation,
   seedFloorTables,
@@ -279,6 +280,7 @@ export function LiveFloorsPage() {
       free: 0,
       seated: 0,
       "in-checkout": 0,
+      cleaning: 0,
       "reserved-soon": 0,
       inactive: 0,
     };
@@ -470,10 +472,23 @@ export function LiveFloorsPage() {
     onSuccess: (updated) => {
       syncFloors();
       setForceCloseTarget(null);
-      toast.success(`Session for Table ${updated.label} force-closed. Table is now Free.`);
+      toast.success(`Session for Table ${updated.label} force-closed. The table is now being cleaned.`);
     },
     onError: (error) => {
       toast.error("Could not force close session", {
+        description: errorMessageOf(error, "Please try again."),
+      });
+    },
+  });
+
+  const markReadyMutation = useMutation({
+    mutationFn: markTableReady,
+    onSuccess: (updated) => {
+      syncFloors();
+      toast.success(`Table ${updated.label} is ready for guests.`);
+    },
+    onError: (error) => {
+      toast.error("Could not mark the table ready", {
         description: errorMessageOf(error, "Please try again."),
       });
     },
@@ -927,6 +942,7 @@ export function LiveFloorsPage() {
         onEditTable={handleOpenEditModal}
         onSeatReservation={(table) => seatReservationMutation.mutate(table.id)}
         onReleaseReservation={(table) => releaseReservationMutation.mutate(table.id)}
+        onMarkReady={(table) => markReadyMutation.mutate(table.id)}
         onStartWalkIn={(table, hostName, partySize) =>
           walkInMutation.mutate({ id: table.id, hostName, partySize })
         }
@@ -964,7 +980,7 @@ export function LiveFloorsPage() {
       <ConfirmDialog
         open={Boolean(forceCloseTarget)}
         title={`Force close Table ${forceCloseTarget?.label ?? ""}?`}
-        message="This immediately closes the active visit, clears the live cart, and sets the table back to Free. Use this only if guests left without ending their session."
+        message="This immediately closes the active visit, clears the live cart, and starts 15 minutes of cleaning. Use this only if guests left without ending their session."
         confirmLabel="Force Close Session"
         tone="danger"
         pending={forceCloseMutation.isPending}
