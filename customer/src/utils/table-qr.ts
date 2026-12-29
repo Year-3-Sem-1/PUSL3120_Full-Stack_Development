@@ -1,9 +1,20 @@
-import type { ScannedTable } from "../api/qr.ts";
+import type { ScannedTable, TableSession } from "../api/qr.ts";
+import { formatLocalTime } from "./booking.ts";
 
 const qrTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 
 export function isQrToken(code: string): boolean {
   return qrTokenPattern.test(code);
+}
+
+export function sessionMessage(
+  tableType: ScannedTable["tableType"],
+  { partySize, endsAt }: Pick<TableSession, "partySize" | "endsAt">,
+): string {
+  if (tableType === "reservable") {
+    return `You are checked in. The table is yours until ${formatLocalTime(endsAt)}.`;
+  }
+  return partySize === 1 ? "You have started ordering for yourself." : `You have started a group of ${partySize}.`;
 }
 
 export function tableAction(table: Pick<ScannedTable, "tableType" | "state">): {

@@ -16,10 +16,11 @@ const qrShowMs = 60_000;
 
 const tableTypeLabel = { "walk-in": "Dine-in", reservable: "Reservation" } as const;
 
-// Cleaning ends because time passes, so no message is sent. Check right after it.
+// Cleaning and start codes end because time passes, so no message is sent. Check right after.
 function msUntilNextCheck(table: DeviceTable) {
-  if (table.state !== "cleaning" || !table.cleaningUntil) return checkIntervalMs;
-  const msLeft = new Date(table.cleaningUntil).getTime() - Date.now();
+  const endsAt = table.state === "cleaning" ? table.cleaningUntil : table.startCode?.expiresAt;
+  if (!endsAt) return checkIntervalMs;
+  const msLeft = new Date(endsAt).getTime() - Date.now();
   return Math.min(checkIntervalMs, Math.max(1_000, msLeft + 500));
 }
 
@@ -130,11 +131,14 @@ function StateMessage({ table, reservation }: { table: DeviceTable | null; reser
           {reservation && (
             <p className="text-3xl font-bold text-brand">Reserved for {formatTime(reservation)}</p>
           )}
-          {table.qrToken ? (
-            <TableQr qrToken={table.qrToken} />
-          ) : (
-            <p className="text-xl text-white/70">Preparing QR code…</p>
-          )}
+          <div className="flex flex-wrap items-center justify-center gap-10">
+            {table.startCode && <StartCode code={table.startCode.code} />}
+            {table.qrToken ? (
+              <TableQr qrToken={table.qrToken} />
+            ) : (
+              <p className="text-xl text-white/70">Preparing QR code…</p>
+            )}
+          </div>
           <p className="text-2xl font-medium">
             {table.tableType === "reservable" ? "Scan to check in" : "Scan to order"}
           </p>
@@ -146,6 +150,16 @@ function StateMessage({ table, reservation }: { table: DeviceTable | null; reser
 function formatTime({ startsAt, timezone }: TableReservation) {
   return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: timezone }).format(
     new Date(startsAt),
+  );
+}
+
+// The QR stays next to the code, so nobody can hide it by pressing Start from far away.
+function StartCode({ code }: { code: string }) {
+  return (
+    <div role="status" className="flex flex-col items-center gap-2">
+      <p className="text-2xl font-medium">Type this code on your phone</p>
+      <p className="text-8xl font-extrabold tracking-[0.15em] text-brand tabular-nums">{code}</p>
+    </div>
   );
 }
 

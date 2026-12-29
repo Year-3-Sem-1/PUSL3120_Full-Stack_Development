@@ -6,15 +6,17 @@ import { getMySession, getScannedTable, type ScannedTable, type TableSession } f
 import logoUrl from "../assets/logo.webp";
 import { CheckIn } from "../components/CheckIn.tsx";
 import { MenuBrowser } from "../components/MenuBrowser.tsx";
+import { StartOrdering } from "../components/StartOrdering.tsx";
 import { Button } from "../components/ui/index.ts";
 import { useAuth } from "../hooks/useAuth.ts";
-import { formatLocalTime } from "../utils/booking.ts";
-import { tableAction } from "../utils/table-qr.ts";
+import { describeApiError } from "../utils/format.ts";
+import { sessionMessage, tableAction } from "../utils/table-qr.ts";
 
 /** The page a customer sees after scanning the QR code on a table's tablet. */
 export function TablePage({ qrToken }: { qrToken: string }) {
   const [table, setTable] = useState<ScannedTable | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -25,7 +27,7 @@ export function TablePage({ qrToken }: { qrToken: string }) {
         setErrorCode(error instanceof ApiError ? error.code : "NETWORK_ERROR");
       });
     return () => controller.abort();
-  }, [qrToken]);
+  }, [qrToken, reloads]);
 
   return (
     <div className="bg-app flex min-h-dvh flex-col">
@@ -40,7 +42,7 @@ export function TablePage({ qrToken }: { qrToken: string }) {
           <TableError code={errorCode} />
         ) : table ? (
           <>
-            <TableHero table={table} qrToken={qrToken} />
+            <TableHero table={table} qrToken={qrToken} onOutdated={() => setReloads(reloads + 1)} />
             <MenuBrowser />
           </>
         ) : (
@@ -51,14 +53,20 @@ export function TablePage({ qrToken }: { qrToken: string }) {
   );
 }
 
-function TableHero({ table, qrToken }: { table: ScannedTable; qrToken: string }) {
+interface TableHeroProps {
+  table: ScannedTable;
+  qrToken: string;
+  onOutdated: () => void;
+}
+
+function TableHero({ table, qrToken, onOutdated }: TableHeroProps) {
   const { status, user } = useAuth();
   const navigate = useNavigate();
   const [session, setSession] = useState<TableSession | null>(null);
-  const [isCheckingIn, setIsCheckingIn] = useState(false);
-  const closeCheckIn = useCallback(() => setIsCheckingIn(false), []);
+  const [isOpen, setIsOpen] = useState(false);
+  const close = useCallback(() => setIsOpen(false), []);
   const { label, message } = session
-    ? { label: null, message: `You are checked in. The table is yours until ${formatLocalTime(session.endsAt)}.` }
+    ? { label: null, message: sessionMessage(table.tableType, session) }
     : tableAction(table);
   const customerId = user?.id;
 
@@ -75,15 +83,21 @@ function TableHero({ table, qrToken }: { table: ScannedTable; qrToken: string })
   const canCheckIn = table.tableType === "reservable" && table.state === "available";
 
   const handleAction = () => {
-    if (canCheckIn) {
-      setIsCheckingIn(true);
-      return;
-    }
-    if (!user) {
+    // Checking in has its own login form.
+    if (!canCheckIn && !user) {
       navigate("/login", { state: { from: `/t/${qrToken}` } });
       return;
     }
+    if (table.state === "available") {
+      setIsOpen(true);
+      return;
+    }
     toast.info("This step is coming soon.");
+  };
+
+  const handleStarted = (started: TableSession) => {
+    setSession(started);
+    setIsOpen(false);
   };
 
   return (
@@ -104,15 +118,20 @@ function TableHero({ table, qrToken }: { table: ScannedTable; qrToken: string })
           ) : null}
         </>
       ) : null}
-      {isCheckingIn ? (
-        <CheckIn
+      {isOpen && canCheckIn ? (
+        <CheckIn qrToken={qrToken} tableLabel={table.label} onCheckedIn={handleStarted} onClose={close} />
+      ) : null}
+      {isOpen && !canCheckIn ? (
+        <StartOrdering
           qrToken={qrToken}
-          tableLabel={table.label}
-          onCheckedIn={(started) => {
-            setSession(started);
-            setIsCheckingIn(false);
+          table={table}
+          onStarted={handleStarted}
+          onTaken={() => {
+            setIsOpen(false);
+            toast.info(describeApiError("SESSION_ALREADY_STARTED"));
+            onOutdated();
           }}
-          onClose={closeCheckIn}
+          onClose={close}
         />
       ) : null}
     </section>

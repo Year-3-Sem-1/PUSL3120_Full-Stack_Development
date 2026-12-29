@@ -6,7 +6,7 @@ import request from 'supertest';
 import { loadConfig } from '../../../src/config/env.js';
 import { Customer, DiningTable, RefreshToken, RestaurantSettings, TableVisit, User } from '../../../src/model/index.js';
 import { createAuthService } from '../../../src/services/auth.js';
-import { releaseNoShows } from '../../../src/services/table-sessions.js';
+import { releaseNoShows, showStartCode } from '../../../src/services/table-sessions.js';
 import { startSockets } from '../../../src/sockets/index.js';
 import { customerToken, PASSWORD, staffToken, uniqueEmail } from '../../helpers/accounts.js';
 import { app, setUpTestApp } from '../../helpers/app.js';
@@ -182,6 +182,23 @@ describe('live tables while booking', () => {
 
     await hangUp(connected);
     expect(connected.seen.messages).toBe(3);
+  });
+
+  it('tells the tablet to show the start code, then that the session started', async () => {
+    const qrToken = 'd'.repeat(43);
+    const connected = await connectedTablet({ qrToken });
+    await showStartCode(qrToken);
+    await showStartCode(qrToken); // The code is already showing, so nothing changes.
+    const { startCode } = await DiningTable.findById(connected.table.id).orFail().exec();
+
+    await request(app)
+      .post(`/api/qr/${qrToken}/start`)
+      .set('Authorization', `Bearer ${await customerToken()}`)
+      .send({ code: startCode, partySize: 1 })
+      .expect(201);
+
+    await hangUp(connected);
+    expect(connected.seen.messages).toBe(2);
   });
 
   it('tells the tablet when nobody came', async () => {

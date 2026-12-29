@@ -27,6 +27,8 @@ export interface DeviceTable {
   state: TableDisplayState;
   qrToken: string | null;
   cleaningUntil: Date | null;
+  /** Shown on the tablet to prove that someone starting a session is really at the table. */
+  startCode: { code: string; expiresAt: Date } | null;
 }
 
 type TableDocument = {
@@ -39,6 +41,8 @@ type TableDocument = {
   activeVisitId?: mongoose.Types.ObjectId | null;
   qrToken?: string | null;
   cleaningUntil?: Date | null;
+  startCode?: string | null;
+  startCodeExpiresAt?: Date | null;
 };
 
 export function tableState(table: TableDocument, now = new Date()): TableDisplayState {
@@ -46,6 +50,12 @@ export function tableState(table: TableDocument, now = new Date()): TableDisplay
   if (table.activeVisitId) return 'occupied';
   if (table.cleaningUntil && table.cleaningUntil > now) return 'cleaning';
   return 'available';
+}
+
+/** The code to start a session at this table, unless there is none or its time ran out. */
+export function currentStartCode({ startCode, startCodeExpiresAt }: TableDocument, now = new Date()) {
+  if (!startCode || !startCodeExpiresAt || startCodeExpiresAt <= now) return null;
+  return { code: startCode, expiresAt: startCodeExpiresAt };
 }
 
 function deviceTable(table: TableDocument, now = new Date()): DeviceTable {
@@ -59,6 +69,7 @@ function deviceTable(table: TableDocument, now = new Date()): DeviceTable {
     state: tableState(table, now),
     qrToken: table.qrToken ?? null,
     cleaningUntil: table.cleaningUntil ?? null,
+    startCode: currentStartCode(table, now),
   };
 }
 

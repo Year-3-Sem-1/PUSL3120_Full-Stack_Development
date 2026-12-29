@@ -37,6 +37,8 @@ const diningTableSchema = new Schema(
     cleaningUntil: { type: Date, default: null },
     displayDevice: { type: displayDeviceSchema, default: null },
     holdCount: { ...integer(0), default: 0 },
+    startCode: { type: String, match: /^\d{4}$/, default: null },
+    startCodeExpiresAt: { type: Date, default: null },
   },
   options,
 );

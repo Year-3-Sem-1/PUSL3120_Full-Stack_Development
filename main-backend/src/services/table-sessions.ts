@@ -1,4 +1,5 @@
-import mongoose from 'mongoose';
+import { randomInt } from 'node:crypto';
+import mongoose, { type ClientSession } from 'mongoose';
 import { Customer } from '../model/accounts.js';
 import { Cart } from '../model/cart.js';
 import { DiningTable, TableVisit } from '../model/dining.js';
@@ -6,8 +7,10 @@ import { notifyTableChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
 import { findTableByQrToken } from './qr.js';
 import { getRestaurantSettings } from './settings.js';
+import { currentStartCode, tableState } from './table-display.js';
 
 const checkInEarlyMinutes = 15;
+const startCodeMinutes = 2;
 
 const addMinutes = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60_000);
 
@@ -19,6 +22,29 @@ const sessionSummary = (visit: Visit, customerId: string) => ({
   endsAt: visit.endsAt,
   isHost: String(visit.hostCustomerId) === customerId,
 });
+
+type SessionCustomer = { id: string; name: string };
+
+/** Every session starts with an empty cart that only the host is part of. */
+async function openCart(
+  visitId: mongoose.Types.ObjectId,
+  tableId: mongoose.Types.ObjectId,
+  host: SessionCustomer,
+  now: Date,
+  transaction: ClientSession,
+) {
+  await Cart.create(
+    [
+      {
+        visitId,
+        tableId,
+        hostCustomerId: host.id,
+        participants: [{ customerId: host.id, displayName: host.name, isHost: true, joinedAt: now }],
+      },
+    ],
+    { session: transaction },
+  );
+}
 
 /** The session at the scanned table, or null if this customer is not part of it. */
 export async function getMySession(qrToken: string, customerId: string) {
@@ -45,7 +71,7 @@ async function checkInProblem(tableId: mongoose.Types.ObjectId, customerId: stri
 }
 
 /** Starts the session of a booking. Only the customer who booked can do this, at the table they booked. */
-export async function checkIn(input: { qrToken: string; customer: { id: string; name: string } }, now = new Date()) {
+export async function checkIn(input: { qrToken: string; customer: SessionCustomer }, now = new Date()) {
   const { qrToken, customer } = input;
   const table = await findTableByQrToken(qrToken);
   if (!table.isActive) throw new HttpError(409, 'TABLE_NOT_ACTIVE');
@@ -81,21 +107,96 @@ export async function checkIn(input: { qrToken: string; customer: { id: string; 
     ).exec();
     if (!seated) throw new HttpError(409, 'BOOKING_NOT_CHANGEABLE');
 
-    await Cart.create(
-      [
-        {
-          visitId: booking._id,
-          tableId: table._id,
-          hostCustomerId: customer.id,
-          participants: [{ customerId: customer.id, displayName: customer.name, isHost: true, joinedAt: now }],
-        },
-      ],
-      { session: transaction },
-    );
+    await openCart(booking._id, table._id, customer, now, transaction);
   });
 
   notifyTableChanged(table.id);
   return sessionSummary(booking, customer.id);
+}
+
+/** The scanned dine-in table, if a session can start on it now. */
+async function freeDineInTable(qrToken: string, now: Date) {
+  const table = await findTableByQrToken(qrToken);
+  if (table.tableType !== 'walk-in') throw new HttpError(409, 'TABLE_FOR_RESERVATIONS');
+  const state = tableState(table, now);
+  if (state === 'occupied') throw new HttpError(409, 'SESSION_ALREADY_STARTED');
+  if (state !== 'available') throw new HttpError(409, 'TABLE_NOT_ACTIVE');
+  return table;
+}
+
+/**
+ * Shows a short code on the table's tablet. Someone with only a photo of the
+ * QR can't see it. If a code is already showing it stays, so two people
+ * pressing Start don't cancel each other's code.
+ */
+export async function showStartCode(qrToken: string, now = new Date()) {
+  const table = await freeDineInTable(qrToken, now);
+  const expiresAt = addMinutes(now, startCodeMinutes);
+
+  const shown = await DiningTable.findOneAndUpdate(
+    {
+      _id: table._id,
+      activeVisitId: null,
+      $or: [{ startCodeExpiresAt: null }, { startCodeExpiresAt: { $lte: now } }],
+    },
+    { $set: { startCode: String(randomInt(1000, 10_000)), startCodeExpiresAt: expiresAt } },
+  ).exec();
+  if (shown) {
+    notifyTableChanged(table.id);
+    return { expiresInSeconds: startCodeMinutes * 60 };
+  }
+
+  const current = currentStartCode((await DiningTable.findById(table._id).exec()) ?? table, now);
+  if (!current) throw new HttpError(409, 'SESSION_ALREADY_STARTED');
+  return { expiresInSeconds: Math.ceil((current.expiresAt.getTime() - now.getTime()) / 1000) };
+}
+
+/** Starts a dine-in session, if the code matches the one on the tablet. */
+export async function startDineIn(
+  input: { qrToken: string; customer: SessionCustomer; code: string; partySize: number },
+  now = new Date(),
+) {
+  const { qrToken, customer, code, partySize } = input;
+
+  // The first try may have worked even though its answer never arrived.
+  const current = await getMySession(qrToken, customer.id);
+  if (current) return current;
+
+  const table = await freeDineInTable(qrToken, now);
+  if (partySize > table.capacity) throw new HttpError(400, 'PARTY_TOO_LARGE');
+  const shown = currentStartCode(table, now);
+  if (!shown) throw new HttpError(410, 'START_CODE_EXPIRED');
+  if (shown.code !== code) throw new HttpError(400, 'WRONG_START_CODE');
+
+  const { defaultVisitMinutes } = await getRestaurantSettings();
+  const visit = new TableVisit({
+    tableId: table._id,
+    hostCustomerId: customer.id,
+    hostName: customer.name,
+    visitType: 'walk-in',
+    partySize,
+    joinPin: String(randomInt(1000, 10_000)),
+    status: 'seated',
+    startsAt: now,
+    endsAt: addMinutes(now, defaultVisitMinutes),
+    checkedInAt: now,
+  });
+
+  await mongoose.connection.transaction(async (transaction) => {
+    // Only works while the table is empty, so two sessions can never start on it.
+    const taken = await DiningTable.findOneAndUpdate(
+      { _id: table._id, qrToken, isActive: true, activeVisitId: null, startCode: code },
+      { $set: { activeVisitId: visit._id, startCode: null, startCodeExpiresAt: null } },
+      { session: transaction },
+    ).exec();
+    if (!taken) throw new HttpError(409, 'SESSION_ALREADY_STARTED');
+
+    await TableVisit.create([visit.toObject()], { session: transaction });
+    await openCart(visit._id, table._id, customer, now, transaction);
+  });
+
+  notifyTableChanged(table.id);
+  return sessionSummary(visit, customer.id);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { isQrToken, tableAction } from "../../../utils/table-qr.ts";
+import { isQrToken, sessionMessage, tableAction } from "../../../utils/table-qr.ts";
 
 describe("isQrToken", () => {
   it("accepts the 43-character token a tablet shows", () => {
@@ -10,6 +10,20 @@ describe("isQrToken", () => {
     expect(isQrToken("a".repeat(42))).toBe(false);
     expect(isQrToken("a".repeat(44))).toBe(false);
     expect(isQrToken("")).toBe(false);
+  });
+});
+
+describe("sessionMessage", () => {
+  const endsAt = "2027-01-02T09:30:00.000Z";
+
+  it("says how many people a dine-in session is for", () => {
+    expect(sessionMessage("walk-in", { partySize: 1, endsAt })).toMatch(/for yourself/);
+    expect(sessionMessage("walk-in", { partySize: 3, endsAt })).toMatch(/group of 3/);
+  });
+
+  it("only gives an end time for reservations", () => {
+    expect(sessionMessage("reservable", { partySize: 3, endsAt })).toMatch(/until/);
+    expect(sessionMessage("walk-in", { partySize: 3, endsAt })).not.toMatch(/until/);
   });
 });
 

@@ -4,23 +4,29 @@ import { currentUser, requireAuth } from '../middleware/authentication.js';
 import { requireRoles } from '../middleware/authorization.js';
 import { type AuthService, confirmCustomerPassword } from '../services/auth.js';
 import { getScannedTable } from '../services/qr.js';
-import { checkIn, getMySession } from '../services/table-sessions.js';
-import { checkInSchema } from '../validators/table-sessions.js';
+import { checkIn, getMySession, showStartCode, startDineIn } from '../services/table-sessions.js';
+import { checkInSchema, startDineInSchema } from '../validators/table-sessions.js';
 
 // Routes a customer's phone uses after scanning the QR code on a table.
 export function qrRoutes(auth: AuthService) {
   const router = Router();
   const customerOnly = [requireAuth(auth), requireRoles('customer')];
 
+  const throttlePerCustomer = (options: { skipSuccessfulRequests?: boolean } = {}) =>
+    rateLimit({
+      windowMs: 15 * 60_000,
+      limit: 10,
+      keyGenerator: (request) => currentUser(request).id,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      message: { error: 'TOO_MANY_REQUESTS' },
+      ...options,
+    });
   // Stops someone guessing the password on a phone that is already logged in.
-  const checkInThrottle = rateLimit({
-    windowMs: 15 * 60_000,
-    limit: 10,
-    keyGenerator: (request) => currentUser(request).id,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    message: { error: 'TOO_MANY_REQUESTS' },
-  });
+  const checkInThrottle = throttlePerCustomer();
+  const startCodeThrottle = throttlePerCustomer();
+  // Stops someone guessing the code on the tablet. Only wrong tries count.
+  const startThrottle = throttlePerCustomer({ skipSuccessfulRequests: true });
 
   // Public: guests can see the table and browse the menu before logging in.
   router.get('/:qrToken', async (request, response) => {
@@ -37,6 +43,18 @@ export function qrRoutes(auth: AuthService) {
     // Asked every time, because the phone may already be logged in to someone else's account.
     await confirmCustomerPassword(customer.id, password);
     response.json({ session: await checkIn({ qrToken: String(request.params.qrToken), customer }) });
+  });
+
+  // The code itself is never sent to the phone. It has to be read from the tablet.
+  router.post('/:qrToken/start-code', ...customerOnly, startCodeThrottle, async (request, response) => {
+    response.json(await showStartCode(String(request.params.qrToken)));
+  });
+
+  router.post('/:qrToken/start', ...customerOnly, startThrottle, async (request, response) => {
+    const input = startDineInSchema.parse(request.body);
+    const customer = currentUser(request);
+    const session = await startDineIn({ ...input, qrToken: String(request.params.qrToken), customer });
+    response.status(201).json({ session });
   });
 
   return router;

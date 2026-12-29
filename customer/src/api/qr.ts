@@ -34,3 +34,15 @@ export async function checkIn(qrToken: string, password: string): Promise<TableS
   });
   return data.session;
 }
+
+/** Asks the tablet to show the start code. The answer only says how long it stays there. */
+export async function requestStartCode(qrToken: string): Promise<number> {
+  const data = await apiRequest<{ expiresInSeconds: number }>(`/api/qr/${qrToken}/start-code`, { method: "POST" });
+  return data.expiresInSeconds;
+}
+
+/** Starts a dine-in session with the code from the tablet. */
+export async function startDineIn(qrToken: string, input: { code: string; partySize: number }): Promise<TableSession> {
+  const data = await apiRequest<{ session: TableSession }>(`/api/qr/${qrToken}/start`, { method: "POST", body: input });
+  return data.session;
+}
