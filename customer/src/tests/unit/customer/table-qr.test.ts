@@ -1,17 +1,4 @@
-import { isQrToken, sessionMessage, tableAction } from "../../../utils/table-qr.ts";
-
-describe("isQrToken", () => {
-  it("accepts the 43-character token a tablet shows", () => {
-    expect(isQrToken("aB3_-".repeat(8) + "xyz")).toBe(true);
-  });
-
-  it("rejects old printed codes and tokens of the wrong length", () => {
-    expect(isQrToken("restora-w-01")).toBe(false);
-    expect(isQrToken("a".repeat(42))).toBe(false);
-    expect(isQrToken("a".repeat(44))).toBe(false);
-    expect(isQrToken("")).toBe(false);
-  });
-});
+import { sessionMessage, tableAction } from "../../../utils/table-qr.ts";
 
 describe("sessionMessage", () => {
   const session = {

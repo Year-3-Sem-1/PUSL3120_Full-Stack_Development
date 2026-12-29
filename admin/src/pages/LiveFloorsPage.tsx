@@ -29,7 +29,6 @@ import {
 import { TableCard } from "../components/live-floors/TableCard.tsx";
 import { TableFormModal, type TableFormValues } from "../components/live-floors/TableFormModal.tsx";
 import { TableInspectorDrawer } from "../components/live-floors/TableInspectorDrawer.tsx";
-import { TableQrModal } from "../components/live-floors/TableQrModal.tsx";
 import {
   HALL_LABELS,
   TABLE_STATUS_CONFIG,
@@ -58,7 +57,6 @@ interface HallSectionProps {
   hasActiveFilters: boolean;
   onClearFilters: () => void;
   onSelectTable: (table: FloorTable) => void;
-  onViewQr: (table: FloorTable) => void;
   onEditTable: (table: FloorTable) => void;
   onUnpairScreen: (table: FloorTable) => void;
 }
@@ -95,7 +93,6 @@ function HallSection({
   hasActiveFilters,
   onClearFilters,
   onSelectTable,
-  onViewQr,
   onEditTable,
   onUnpairScreen,
 }: HallSectionProps) {
@@ -147,7 +144,6 @@ function HallSection({
               table={table}
               selected={selectedTableId === table.id}
               onSelect={onSelectTable}
-              onViewQr={onViewQr}
               onEdit={onEditTable}
               onUnpairScreen={onUnpairScreen}
             />
@@ -182,7 +178,6 @@ export function LiveFloorsPage() {
   const [readAlertIds, setReadAlertIds] = useState<string[]>([]);
 
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
-  const [qrTableId, setQrTableId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingTable, setEditingTable] = useState<FloorTable | null>(null);
   const [forceCloseTarget, setForceCloseTarget] = useState<FloorTable | null>(null);
@@ -263,11 +258,6 @@ export function LiveFloorsPage() {
   const selectedTable = useMemo(
     () => tables.find((table) => table.id === selectedTableId) ?? null,
     [tables, selectedTableId],
-  );
-
-  const qrTable = useMemo(
-    () => tables.find((table) => table.id === qrTableId) ?? null,
-    [tables, qrTableId],
   );
 
   const unreadCount = useMemo(
@@ -394,7 +384,6 @@ export function LiveFloorsPage() {
     onSuccess: (result) => {
       syncFloors();
       if (selectedTableId === result.deletedId) setSelectedTableId(null);
-      if (qrTableId === result.deletedId) setQrTableId(null);
       if (editingTable?.id === result.deletedId) {
         setFormOpen(false);
         setEditingTable(null);
@@ -584,7 +573,6 @@ export function LiveFloorsPage() {
   const showReservable = hallFilter === "all" || hallFilter === "reservable";
   const anyModalOpen =
     formOpen ||
-    Boolean(qrTable) ||
     Boolean(forceCloseTarget) ||
     Boolean(deleteTarget) ||
     Boolean(unpairTarget);
@@ -906,7 +894,6 @@ export function LiveFloorsPage() {
             hasActiveFilters={hasActiveFilters}
             onClearFilters={clearAllFilters}
             onSelectTable={(table) => setSelectedTableId(table.id)}
-            onViewQr={(table) => setQrTableId(table.id)}
             onEditTable={handleOpenEditModal}
             onUnpairScreen={(table) => setUnpairTarget(table)}
           />
@@ -922,7 +909,6 @@ export function LiveFloorsPage() {
             hasActiveFilters={hasActiveFilters}
             onClearFilters={clearAllFilters}
             onSelectTable={(table) => setSelectedTableId(table.id)}
-            onViewQr={(table) => setQrTableId(table.id)}
             onEditTable={handleOpenEditModal}
             onUnpairScreen={(table) => setUnpairTarget(table)}
           />
@@ -972,9 +958,6 @@ export function LiveFloorsPage() {
         onSubmit={handleSaveTable}
         onRequestDelete={handleRequestDeleteTable}
       />
-
-      {/* View QR Modal */}
-      <TableQrModal table={qrTable} onClose={() => setQrTableId(null)} />
 
       {/* Force Close Session Confirmation */}
       <ConfirmDialog

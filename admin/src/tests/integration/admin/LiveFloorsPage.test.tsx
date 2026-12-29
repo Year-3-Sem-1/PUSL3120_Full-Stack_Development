@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import QRCode from "qrcode";
 import { MemoryRouter } from "react-router-dom";
 import * as floorsApi from "../../../api/floors.ts";
 import type { FloorTable } from "../../../types/liveFloors.ts";
@@ -20,14 +19,6 @@ jest.mock("../../../api/floors.ts", () => ({
   forceCloseTableSession: jest.fn(),
   markTableReady: jest.fn(),
   unpairTableScreen: jest.fn(),
-}));
-
-jest.mock("qrcode", () => ({
-  __esModule: true,
-  default: {
-    toDataURL: jest.fn(async () => "data:image/png;base64,FAKEQR"),
-    toString: jest.fn(async () => "<svg><rect /></svg>"),
-  },
 }));
 
 jest.mock("sonner", () => ({
@@ -333,29 +324,6 @@ describe("LiveFloorsPage (Admin Frontend Interactions, Validation & Live Sync)",
     );
   });
 
-  it("FE-07: generates real scannable QR code and destination link on View QR", async () => {
-    const user = userEvent.setup();
-    renderPage();
-
-    const freeCard = await screen.findByRole("button", { name: /Inspect table W-01/i });
-    await user.click(within(freeCard).getByRole("button", { name: /View QR/i }));
-
-    const qrDialog = await screen.findByRole("dialog", { name: /Table W-01 QR Code/i });
-    await waitFor(() => {
-      expect(QRCode.toDataURL).toHaveBeenCalledWith(
-        "http://localhost:5175/t/restora-w-01",
-        expect.any(Object),
-      );
-      expect(QRCode.toString).toHaveBeenCalledWith(
-        "http://localhost:5175/t/restora-w-01",
-        expect.objectContaining({ type: "svg" }),
-      );
-    });
-
-    const destinationLink = within(qrDialog).getByRole("link", { name: /Open QR Destination/i });
-    expect(destinationLink).toHaveAttribute("href", "http://localhost:5175/t/restora-w-01");
-    expect(within(qrDialog).getByAltText(/Scannable QR code for Table W-01/i)).toBeInTheDocument();
-  });
   it("FE-08: unpairs a paired table screen after confirmation", async () => {
     const user = userEvent.setup();
     const now = new Date().toISOString();
