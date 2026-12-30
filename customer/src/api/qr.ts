@@ -9,7 +9,7 @@ export interface ScannedTable {
 }
 
 export async function getScannedTable(qrToken: string, signal?: AbortSignal): Promise<ScannedTable> {
-  const data = await apiRequest<{ table: ScannedTable }>(`/api/qr/${qrToken}`, { auth: false, signal });
+  const data = await apiRequest<{ table: ScannedTable }>(`/api/qr/${encodeURIComponent(qrToken)}`, { auth: false, signal });
   return data.table;
 }
 

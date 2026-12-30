@@ -12,7 +12,6 @@ import { publicSettingsRoutes } from './routes/public-settings.js';
 import { qrRoutes } from './routes/qr.js';
 import { reservationRoutes } from './routes/reservations.js';
 import { tableDisplayRoutes } from './routes/table-display.js';
-import { tableRoutes } from './routes/tables.js';
 import { createAuthService } from './services/auth.js';
 
 export function createApp(config: AppConfig, mailer: Mailer = createMailer(config.smtp)) {
@@ -37,7 +36,6 @@ export function createApp(config: AppConfig, mailer: Mailer = createMailer(confi
   app.use('/api/menu', publicMenuRoutes());
   app.use('/api/settings', publicSettingsRoutes());
   app.use('/api/admin', adminRoutes(config, auth));
-  app.use('/api/tables', tableRoutes(auth));
   app.use('/api/table-display', tableDisplayRoutes(auth));
   app.use('/api/qr', qrRoutes(auth));
   app.use('/api/reservations', reservationRoutes(auth, mailer));
