@@ -12,6 +12,8 @@ interface SiteHeaderProps {
 const NAV_LINKS = [
   { id: "home", label: "Home" },
   { id: "menu", label: "Menu" },
+  { id: "takeaway", label: "Takeaway" },
+  { id: "reservations", label: "Reservations & Orders" },
   { id: "contact", label: "Contact" },
   { id: "about-us", label: "About Us" },
 ];
@@ -64,6 +66,14 @@ export function SiteHeader({
     closeAll();
     if (id === "menu") {
       navigate("/menu");
+      return;
+    }
+    if (id === "takeaway") {
+      navigate("/takeaway");
+      return;
+    }
+    if (id === "reservations") {
+      navigate("/reservations");
       return;
     }
     if (id === "home") window.scrollTo({ top: 0, behavior: "smooth" });
@@ -121,7 +131,7 @@ export function SiteHeader({
                     <div className="surface-card shadow-lift animate-fade-up absolute right-0 z-20 mt-2 w-56 rounded-2xl p-2">
                       {onOpenReservations ? (
                         <button type="button" className="btn btn-ghost btn-sm w-full justify-start" onClick={() => { closeAll(); onOpenReservations(); }}>
-                          My Reservations
+                          Reservations &amp; Orders
                         </button>
                       ) : null}
                       {onOpenOrderHistory ? (
@@ -177,7 +187,7 @@ export function SiteHeader({
               <>
                 {onOpenReservations ? (
                   <button type="button" className="btn btn-ghost btn-block justify-start" onClick={() => { closeAll(); onOpenReservations(); }}>
-                    My Reservations
+                    Reservations &amp; Orders
                   </button>
                 ) : null}
                 {onOpenOrderHistory ? (

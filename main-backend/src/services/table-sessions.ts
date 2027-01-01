@@ -2,10 +2,12 @@ import { randomInt } from 'node:crypto';
 import mongoose, { type ClientSession } from 'mongoose';
 import { Customer } from '../model/accounts.js';
 import { Cart, type CartData } from '../model/cart.js';
+import { Checkout } from '../model/checkout.js';
 import { DiningTable, TableVisit, type VisitType } from '../model/dining.js';
 import { notifySessionChanged, notifyTableChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
 import { bookingsClash, fitsBookingHours } from './booking-rules.js';
+import { clearQueueTimer } from './checkout.js';
 import { findTableByQrToken } from './qr.js';
 import { getRestaurantSettings } from './settings.js';
 import { currentStartCode, tableState } from './table-display.js';
@@ -80,6 +82,36 @@ export async function getMySession(qrToken: string, customerId: string, now = ne
   if (!visit) return null;
   const cart = await Cart.findOne({ visitId: visit._id, 'participants.customerId': customerId }).exec();
   return cart ? sessionSummary(visit, cart.participants, customerId, now) : null;
+}
+
+/** Any ongoing seated table session this customer is currently participating in (walk-in or reservation). */
+export async function getMyActiveSession(customerId: string) {
+  const carts = await Cart.find({ 'participants.customerId': customerId, status: { $ne: 'closed' } })
+    .sort({ updatedAt: -1 })
+    .exec();
+
+  for (const cart of carts) {
+    const visit = await TableVisit.findOne({ _id: cart.visitId, status: 'seated' }).exec();
+    if (!visit) continue;
+    const table = await DiningTable.findOne({ _id: cart.tableId, activeVisitId: visit._id }).exec();
+    if (!table?.qrToken) continue;
+
+    return {
+      id: visit.id,
+      qrToken: table.qrToken,
+      tableLabel: table.label,
+      hall: table.hall,
+      visitType: visit.visitType,
+      partySize: visit.partySize,
+      endsAt: visit.endsAt,
+      isHost: String(visit.hostCustomerId) === customerId,
+      currentRound: cart.currentRound,
+      cartStatus: cart.status,
+      itemCount: cart.items.reduce((sum, item) => sum + item.quantity, 0),
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -287,9 +319,15 @@ async function findHostedSession(qrToken: string, customerId: string) {
   return { table, visit };
 }
 
-/** Ends the session for everyone at the table and starts cleaning. */
+/** Ends the session for everyone at the table and starts cleaning. Refused while a checkout is in progress. */
 export async function endSession(input: { qrToken: string; customerId: string }, now = new Date()) {
   const { table, visit } = await findHostedSession(input.qrToken, input.customerId);
+
+  const unpaidCheckout = await Checkout.exists({
+    visitId: visit._id,
+    status: { $in: ['splitting', 'paying'] },
+  }).exec();
+  if (unpaidCheckout) throw new HttpError(409, 'CHECKOUT_IN_PROGRESS');
 
   const cart = await mongoose.connection.transaction(async (transaction) => {
     const freed = await DiningTable.findOneAndUpdate(
@@ -311,6 +349,7 @@ export async function endSession(input: { qrToken: string; customerId: string },
     ).exec();
   });
 
+  if (cart?.activeCheckoutId) clearQueueTimer(String(cart.activeCheckoutId));
   notifyTableChanged(table.id);
   notifySessionChanged(cart?.participants ?? []);
 }
