@@ -7,6 +7,7 @@ import { MenuPage } from "./pages/MenuPage.tsx";
 import { ReservationsPage } from "./pages/ReservationsPage.tsx";
 import { ReservePage } from "./pages/ReservePage.tsx";
 import { SignupPage } from "./pages/SignupPage.tsx";
+import { TakeawayPage } from "./pages/TakeawayPage.tsx";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage.tsx";
 import { TablePage } from "./pages/TablePage.tsx";
 
@@ -56,6 +57,8 @@ function CustomerRoutes() {
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reservations" element={<ReservationsPage />} />
         <Route path="/reserve" element={<ReservePage />} />
+        <Route path="/takeaway" element={<TakeawayPage />} />
+        <Route path="/takeaway/:code" element={<TakeawayPage />} />
         <Route path="/t/:qrToken" element={<ScannedCode />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

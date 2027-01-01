@@ -56,7 +56,7 @@ const checkoutSchema = new Schema(
   {
     cartId: ref('Cart'),
     visitId: ref('TableVisit'),
-    tableId: ref('DiningTable'),
+    tableId: { ...ref('DiningTable', false), default: null },
     round: { type: Number, min: 1, required: true },
     status: { type: String, enum: checkoutStatuses, default: 'splitting', required: true },
     splitMode: { type: String, enum: splitModes, required: true },

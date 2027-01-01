@@ -3,8 +3,9 @@ import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { loadConfig } from './config/env.js';
 import { createAuthService } from './services/auth.js';
+import { clearAllQueueTimers, handleCustomerSocketDisconnect } from './services/checkout.js';
 import { releaseNoShows } from './services/table-sessions.js';
-import { startSockets } from './sockets/index.js';
+import { onCustomerDisconnected, startSockets } from './sockets/index.js';
 import { logger } from './utils/logger.js';
 
 const noShowCheckMs = 30_000;
@@ -14,6 +15,11 @@ try {
   await connectDatabase(config.mongoUri);
   const server = createApp(config).listen(config.port);
   const sockets = startSockets(server, createAuthService(config));
+  onCustomerDisconnected((customerId) => {
+    void handleCustomerSocketDisconnect(customerId).catch((error) =>
+      logger.error({ err: error }, 'Disconnect queue turn advance failed'),
+    );
+  });
   await once(server, 'listening');
   console.log(`Restora API listening on port ${config.port}`);
 
@@ -27,6 +33,7 @@ try {
     if (stopping) return;
     stopping = true;
     clearInterval(noShowTimer);
+    clearAllQueueTimers();
     const deadline = setTimeout(() => process.exit(1), 10_000);
     deadline.unref();
     // Disconnects every socket, then closes the HTTP server too.

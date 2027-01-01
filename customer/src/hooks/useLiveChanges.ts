@@ -8,9 +8,10 @@ const checkIntervalMs = 30_000;
 
 /**
  * A number that goes up whenever something may have changed, so it can be fetched again.
- * `table:changed` is about any table, `session:changed` only about the customer's own session.
+ * `table:changed` is about any table, `session:changed` is about the customer's session,
+ * and `cart:updated` fires when anyone at the table changes the shared cart.
  */
-export function useLiveChanges(event: "table:changed" | "session:changed"): number {
+export function useLiveChanges(event: "table:changed" | "session:changed" | "cart:updated" | "checkout:updated"): number {
   const [changes, setChanges] = useState(0);
 
   useEffect(() => {

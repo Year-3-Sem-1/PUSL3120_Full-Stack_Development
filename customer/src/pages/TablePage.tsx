@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  addTableCartItem,
+  clearTableCart,
+  removeTableCartItem,
+  updateTableCartItem,
+  type TableCart as TableCartData,
+} from "../api/cart.ts";
 import { ApiError } from "../api/client.ts";
 import { getMySession, getScannedTable, type ScannedTable, type TableSession } from "../api/qr.ts";
 import logoUrl from "../assets/logo.webp";
@@ -10,19 +17,35 @@ import { MenuBrowser } from "../components/MenuBrowser.tsx";
 import { SessionActions } from "../components/SessionActions.tsx";
 import { SessionGuests } from "../components/SessionGuests.tsx";
 import { StartOrdering } from "../components/StartOrdering.tsx";
+import { TableCart } from "../components/TableCart.tsx";
 import { Button } from "../components/ui/index.ts";
 import { useAuth } from "../hooks/useAuth.ts";
-import { describeApiError } from "../utils/format.ts";
+import { describeApiError, describeError } from "../utils/format.ts";
 import { sessionMessage, tableAction } from "../utils/table-qr.ts";
+
+const isSessionOverError = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.code === "QR_EXPIRED" || error.code === "NO_SESSION_HERE" || error.code === "NOT_IN_TABLE_SESSION");
 
 /** The page a customer sees after scanning the QR code on a table's tablet. */
 export function TablePage({ qrToken }: { qrToken: string }) {
+  const { user } = useAuth();
   const [table, setTable] = useState<ScannedTable | null>(null);
+  const [session, setSession] = useState<TableSession | null>(null);
+  const [cart, setCart] = useState<TableCartData | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
   const [isOver, setIsOver] = useState(false);
+
   const reload = useCallback(() => setReloads((count) => count + 1), []);
-  const handleEnded = useCallback(() => setIsOver(true), []);
+  const handleEnded = useCallback(() => {
+    setSession(null);
+    setCart(null);
+    setIsOver(true);
+  }, []);
+
+  const customerId = user?.id;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,6 +58,65 @@ export function TablePage({ qrToken }: { qrToken: string }) {
     return () => controller.abort();
   }, [qrToken, reloads]);
 
+  // Finds the session again if the customer reloads the page or scans a second time.
+  useEffect(() => {
+    if (!customerId || table?.state !== "occupied") return;
+    const controller = new AbortController();
+    getMySession(qrToken, controller.signal)
+      .then(setSession)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [qrToken, customerId, table?.state]);
+
+  const handleSessionChange = useCallback(
+    (latest: TableSession | null) => {
+      if (latest) setSession(latest);
+      else handleEnded();
+    },
+    [handleEnded],
+  );
+
+  const runCartMutation = useCallback(
+    async (key: string, action: () => Promise<TableCartData>) => {
+      setBusyKey(key);
+      try {
+        const updated = await action();
+        setCart(updated);
+      } catch (error) {
+        if (isSessionOverError(error)) handleEnded();
+        else toast.error(describeError(error));
+      } finally {
+        setBusyKey(null);
+      }
+    },
+    [handleEnded],
+  );
+
+  const handleAddItem = useCallback(
+    (menuItemId: string) => {
+      void runCartMutation(`add:${menuItemId}`, () => addTableCartItem(qrToken, menuItemId, 1));
+    },
+    [qrToken, runCartMutation],
+  );
+
+  const handleUpdateQuantity = useCallback(
+    (itemId: string, quantity: number) => {
+      void runCartMutation(`qty:${itemId}`, () => updateTableCartItem(qrToken, itemId, quantity));
+    },
+    [qrToken, runCartMutation],
+  );
+
+  const handleRemoveItem = useCallback(
+    (itemId: string) => {
+      void runCartMutation(`remove:${itemId}`, () => removeTableCartItem(qrToken, itemId));
+    },
+    [qrToken, runCartMutation],
+  );
+
+  const handleClearCart = useCallback(() => {
+    void runCartMutation("clear", () => clearTableCart(qrToken));
+  }, [qrToken, runCartMutation]);
+
   return (
     <div className="bg-app flex min-h-dvh flex-col">
       <header className="site-header border-lavender border-b shadow-soft">
@@ -43,15 +125,49 @@ export function TablePage({ qrToken }: { qrToken: string }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+      <main
+        className={`mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 ${session ? "pb-28" : ""}`}
+      >
         {isOver ? (
           <VisitOver />
         ) : errorCode ? (
           <TableError code={errorCode} />
         ) : table ? (
           <>
-            <TableHero table={table} qrToken={qrToken} onOutdated={reload} onEnded={handleEnded} />
-            <MenuBrowser />
+            <TableHero
+              table={table}
+              qrToken={qrToken}
+              session={session}
+              onSessionChange={handleSessionChange}
+              onOutdated={reload}
+            />
+            <MenuBrowser
+              cartControls={
+                session
+                  ? {
+                      cart,
+                      busyKey,
+                      onAdd: handleAddItem,
+                      onUpdateQuantity: handleUpdateQuantity,
+                    }
+                  : undefined
+              }
+            />
+            {session && customerId ? (
+              <TableCart
+                qrToken={qrToken}
+                tableLabel={table.label}
+                currentUserId={customerId}
+                isHost={session.isHost}
+                cart={cart}
+                busyKey={busyKey}
+                onCartLoaded={setCart}
+                onUpdateQuantity={handleUpdateQuantity}
+                onRemoveItem={handleRemoveItem}
+                onClearCart={handleClearCart}
+                onSessionEnded={handleEnded}
+              />
+            ) : null}
           </>
         ) : (
           <p className="text-secondary py-16 text-center text-sm">Finding your table…</p>
@@ -64,38 +180,19 @@ export function TablePage({ qrToken }: { qrToken: string }) {
 interface TableHeroProps {
   table: ScannedTable;
   qrToken: string;
+  session: TableSession | null;
+  onSessionChange: (session: TableSession | null) => void;
   onOutdated: () => void;
-  onEnded: () => void;
 }
 
-function TableHero({ table, qrToken, onOutdated, onEnded }: TableHeroProps) {
+function TableHero({ table, qrToken, session, onSessionChange, onOutdated }: TableHeroProps) {
   const { status, user } = useAuth();
   const navigate = useNavigate();
-  const [session, setSession] = useState<TableSession | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const close = useCallback(() => setIsOpen(false), []);
   const { label, message } = session
     ? { label: null, message: sessionMessage(table.tableType, session) }
     : tableAction(table);
-  const customerId = user?.id;
-
-  // Finds the session again if the customer reloads the page or scans a second time.
-  useEffect(() => {
-    if (!customerId || table.state !== "occupied") return;
-    const controller = new AbortController();
-    getMySession(qrToken, controller.signal)
-      .then(setSession)
-      .catch(() => {});
-    return () => controller.abort();
-  }, [qrToken, customerId, table.state]);
-
-  const handleSessionChange = useCallback(
-    (latest: TableSession | null) => {
-      if (latest) setSession(latest);
-      else onEnded();
-    },
-    [onEnded],
-  );
 
   const canCheckIn = table.tableType === "reservable" && table.state === "available";
 
@@ -109,7 +206,7 @@ function TableHero({ table, qrToken, onOutdated, onEnded }: TableHeroProps) {
   };
 
   const handleStarted = (started: TableSession) => {
-    setSession(started);
+    onSessionChange(started);
     setIsOpen(false);
   };
 
@@ -131,9 +228,9 @@ function TableHero({ table, qrToken, onOutdated, onEnded }: TableHeroProps) {
           ) : null}
         </>
       ) : null}
-      {session ? <SessionGuests qrToken={qrToken} session={session} onChange={handleSessionChange} /> : null}
+      {session ? <SessionGuests qrToken={qrToken} session={session} onChange={onSessionChange} /> : null}
       {session?.isHost ? (
-        <SessionActions qrToken={qrToken} session={session} onChange={handleSessionChange} />
+        <SessionActions qrToken={qrToken} session={session} onChange={onSessionChange} />
       ) : null}
       {isOpen && table.state === "occupied" ? (
         <JoinTable qrToken={qrToken} tableLabel={table.label} onJoined={handleStarted} onClose={close} />

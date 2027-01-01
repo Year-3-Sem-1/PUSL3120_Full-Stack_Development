@@ -25,6 +25,26 @@ export interface TableSession {
   participants: { name: string; isHost: boolean }[];
 }
 
+export interface ActiveTableSession {
+  id: string;
+  qrToken: string;
+  tableLabel: string;
+  hall: string;
+  visitType: "walk-in" | "reservation";
+  partySize: number;
+  endsAt: string;
+  isHost: boolean;
+  currentRound: number;
+  cartStatus: "open" | "in-checkout" | "closed";
+  itemCount: number;
+}
+
+/** Returns any ongoing seated session the logged-in customer is part of, or null. */
+export async function getMyActiveSession(signal?: AbortSignal): Promise<ActiveTableSession | null> {
+  const data = await apiRequest<{ session: ActiveTableSession | null }>("/api/qr/active-session", { signal });
+  return data.session;
+}
+
 /** The customer's session at this table, or null if they are not part of it. */
 export async function getMySession(qrToken: string, signal?: AbortSignal): Promise<TableSession | null> {
   const data = await apiRequest<{ session: TableSession | null }>(`/api/qr/${qrToken}/session`, { signal });

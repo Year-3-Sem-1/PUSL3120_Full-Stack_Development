@@ -4,6 +4,9 @@ import { options, ref } from './fields.js';
 export const orderStatuses = ['received', 'preparing', 'ready', 'served'] as const;
 export type OrderStatus = (typeof orderStatuses)[number];
 
+export const orderChannelTypes = ['dine-in', 'takeaway'] as const;
+export type OrderChannelType = (typeof orderChannelTypes)[number];
+
 const orderItemSchema = new Schema(
   {
     menuItemId: ref('MenuItem'),
@@ -25,11 +28,13 @@ const statusHistorySchema = new Schema(
 
 const orderSchema = new Schema(
   {
+    orderType: { type: String, enum: orderChannelTypes, default: 'dine-in', required: true },
+    pickupCode: { type: String, trim: true, maxlength: 20, default: null },
     checkoutId: ref('Checkout'),
     visitId: ref('TableVisit'),
-    tableId: ref('DiningTable'),
-    tableLabel: { type: String, trim: true, maxlength: 30, required: true },
-    hall: { type: String, trim: true, maxlength: 80, required: true },
+    tableId: { ...ref('DiningTable', false), default: null },
+    tableLabel: { type: String, trim: true, maxlength: 30, default: 'Takeaway' },
+    hall: { type: String, trim: true, maxlength: 80, default: 'Takeaway' },
     round: { type: Number, min: 1, required: true },
     participantCustomerIds: [ref('Customer')],
     items: { type: [orderItemSchema], required: true },
