@@ -1,9 +1,10 @@
 import mongoose, { type HydratedDocument } from 'mongoose';
-import { Customer } from '../model/accounts.js';
 import { Cart, type CartData } from '../model/cart.js';
 import { Checkout, type CheckoutData, type SplitMode } from '../model/checkout.js';
 import { DiningTable, TableVisit, type DiningTableData, type TableType, type TableVisitData } from '../model/dining.js';
+import { notifySessionChanged } from '../sockets/index.js';
 import { getRestaurantSettings } from './settings.js';
+import { startCleaning } from './table-qr.js';
 import { HttpError, isDuplicateKey } from '../utils/http-error.js';
 
 const HALL_DISPLAY: Record<TableType, string> = {
@@ -54,7 +55,7 @@ type VisitDoc = HydratedDocument<TableVisitData>;
 type CartDoc = HydratedDocument<CartData>;
 type CheckoutDoc = HydratedDocument<CheckoutData>;
 
-export type LiveTableStatus = 'free' | 'seated' | 'in-checkout' | 'reserved-soon' | 'inactive';
+export type LiveTableStatus = 'free' | 'seated' | 'in-checkout' | 'cleaning' | 'reserved-soon' | 'inactive';
 
 export interface AdminFloorTableView {
   id: string;
@@ -83,6 +84,8 @@ export interface AdminFloorTableView {
     time: string;
     joinPin: string;
   } | null;
+  /** When cleaning ends, or null if the table isn't being cleaned. */
+  cleaningUntil: Date | null;
   /** The paired table-display tablet, or null if none is paired. */
   displayDevice: { pairedAt: Date; lastSeenAt: Date } | null;
 }
@@ -147,11 +150,15 @@ async function hydrateAdminTables(tables: TableDoc[]): Promise<AdminFloorTableVi
     const cart = activeVisit ? (cartByVisit.get(activeVisit._id.toString()) ?? null) : null;
     const checkout = cart?.activeCheckoutId ? (checkoutById.get(cart.activeCheckoutId.toString()) ?? null) : null;
 
+    const cleaningUntil = table.cleaningUntil && table.cleaningUntil > now ? table.cleaningUntil : null;
+
     let status: LiveTableStatus = 'free';
     if (!table.isActive) {
       status = 'inactive';
     } else if (activeVisit) {
       status = cart?.status === 'in-checkout' || checkout ? 'in-checkout' : 'seated';
+    } else if (cleaningUntil) {
+      status = 'cleaning';
     } else if (upcomingVisit) {
       status = 'reserved-soon';
     }
@@ -204,6 +211,7 @@ async function hydrateAdminTables(tables: TableDoc[]): Promise<AdminFloorTableVi
       status,
       session,
       upcomingReservation,
+      cleaningUntil,
       displayDevice: table.displayDevice
         ? { pairedAt: table.displayDevice.pairedAt, lastSeenAt: table.displayDevice.lastSeenAt }
         : null,
@@ -377,7 +385,7 @@ export async function startAdminWalkInSession(tableId: string, input: { hostName
 
     await DiningTable.updateOne(
       { _id: table._id },
-      { $set: { activeVisitId: visit._id } },
+      { $set: { activeVisitId: visit._id, cleaningUntil: null } },
       { session: transaction },
     ).exec();
   });
@@ -437,7 +445,7 @@ export async function seatAdminReservation(tableId: string) {
 
     await DiningTable.updateOne(
       { _id: table._id },
-      { $set: { activeVisitId: reservation._id } },
+      { $set: { activeVisitId: reservation._id, cleaningUntil: null } },
       { session: transaction },
     ).exec();
   });
@@ -517,6 +525,7 @@ export async function forceCloseAdminSession(tableId: string) {
 
   const now = new Date();
   const visitIds = activeVisits.map((visit) => visit._id);
+  const carts = await Cart.find({ visitId: { $in: visitIds }, status: { $ne: 'closed' } }).exec();
 
   await mongoose.connection.transaction(async (transaction) => {
     await TableVisit.updateMany(
@@ -537,9 +546,18 @@ export async function forceCloseAdminSession(tableId: string) {
       { session: transaction },
     ).exec();
 
-    await DiningTable.updateOne({ _id: table._id }, { $set: { activeVisitId: null } }, { session: transaction }).exec();
+    await DiningTable.updateOne({ _id: table._id }, { $set: startCleaning(now) }, { session: transaction }).exec();
   });
 
+  notifySessionChanged(carts.flatMap((cart) => cart.participants));
+  return getAdminFloorTableById(tableId);
+}
+
+/** Ends cleaning early. The tablet then shows a new QR code. */
+export async function markAdminTableReady(tableId: string) {
+  assertObjectId(tableId);
+  const now = new Date();
+  await DiningTable.updateOne({ _id: tableId, cleaningUntil: { $gt: now } }, { $set: { cleaningUntil: now } }).exec();
   return getAdminFloorTableById(tableId);
 }
 
@@ -846,343 +864,4 @@ export async function seedDefaultFloorTables(): Promise<{ seeded: boolean; count
   });
 
   return { seeded: true, count: 10 };
-}
-
-/* ---------- Customer QR Table Destination Services ---------- */
-
-async function resolveTableBySlug(slug: string) {
-  const normalized = slug.trim().toLowerCase();
-  const table = await DiningTable.findOne({ qrCodeSlug: normalized }).exec();
-  if (!table) throw new HttpError(404, 'TABLE_NOT_FOUND');
-  return table;
-}
-
-export async function getPublicTableOverview(slug: string) {
-  const table = await resolveTableBySlug(slug);
-  const [hydrated] = await hydrateAdminTables([table]);
-
-  return {
-    table: {
-      id: hydrated.id,
-      label: hydrated.label,
-      hallType: hydrated.hallType,
-      hall: hydrated.hall,
-      capacity: hydrated.capacity,
-      qrCodeSlug: hydrated.qrCodeSlug,
-      isActive: hydrated.isActive,
-      status: hydrated.status,
-      hasActiveSession: Boolean(hydrated.session),
-      partyCount: hydrated.session?.groupMembers.length ?? 0,
-      currentRound: hydrated.session?.currentRound ?? null,
-      upcomingTime: hydrated.upcomingReservation?.time ?? null,
-    },
-  };
-}
-
-export async function getCustomerTableSession(slug: string, customerId: string) {
-  const table = await resolveTableBySlug(slug);
-  const [hydrated] = await hydrateAdminTables([table]);
-  const activeVisit = await TableVisit.findOne({ tableId: table._id, status: 'seated' }).exec();
-  const cart = activeVisit ? await Cart.findOne({ visitId: activeVisit._id, status: { $ne: 'closed' } }).exec() : null;
-
-  const isHost = Boolean(activeVisit?.hostCustomerId && activeVisit.hostCustomerId.toString() === customerId);
-  const isParticipant = Boolean(
-    isHost || cart?.participants.some((participant) => participant.customerId?.toString() === customerId),
-  );
-
-  return {
-    table: {
-      id: hydrated.id,
-      label: hydrated.label,
-      hallType: hydrated.hallType,
-      hall: hydrated.hall,
-      capacity: hydrated.capacity,
-      qrCodeSlug: hydrated.qrCodeSlug,
-      isActive: hydrated.isActive,
-      status: hydrated.status,
-    },
-    joined: isParticipant,
-    isHost,
-    session:
-      isParticipant && hydrated.session
-        ? {
-            ...hydrated.session,
-            totalLkr: computeItemsTotal(hydrated.session.items),
-            remainingLkr: Math.max(0, computeItemsTotal(hydrated.session.items) - hydrated.session.paidLkr),
-          }
-        : null,
-  };
-}
-
-export async function startCustomerTableSession(slug: string, customerId: string, partySize: number) {
-  assertObjectId(customerId);
-  const [table, customer] = await Promise.all([resolveTableBySlug(slug), Customer.findById(customerId).exec()]);
-
-  if (!customer || customer.disabledAt) throw new HttpError(403, 'ACCOUNT_DISABLED');
-  if (!table.isActive) throw new HttpError(409, 'TABLE_NOT_ACTIVE');
-  if (partySize > table.capacity) throw new HttpError(400, 'PARTY_EXCEEDS_CAPACITY');
-
-  const existingSeated = await TableVisit.exists({ tableId: table._id, status: 'seated' }).exec();
-  if (existingSeated) throw new HttpError(409, 'ACTIVE_SESSION_EXISTS');
-
-  const settings = await getRestaurantSettings();
-  const now = new Date();
-  const endsAt = new Date(now.getTime() + settings.defaultVisitMinutes * 60 * 1000);
-  const joinPin = generateJoinPin();
-
-  await mongoose.connection.transaction(async (transaction) => {
-    const [visit] = await TableVisit.create(
-      [
-        {
-          tableId: table._id,
-          hostCustomerId: customer._id,
-          hostName: customer.name,
-          visitType: 'walk-in',
-          partySize,
-          joinPin,
-          status: 'seated',
-          startsAt: now,
-          endsAt,
-          checkedInAt: now,
-        },
-      ],
-      { session: transaction },
-    );
-
-    await Cart.create(
-      [
-        {
-          visitId: visit._id,
-          tableId: table._id,
-          hostCustomerId: customer._id,
-          currentRound: 1,
-          status: 'open',
-          participants: [
-            {
-              customerId: customer._id,
-              displayName: customer.name,
-              isHost: true,
-              joinedAt: now,
-            },
-          ],
-          items: [],
-          activeCheckoutId: null,
-        },
-      ],
-      { session: transaction },
-    );
-
-    await DiningTable.updateOne(
-      { _id: table._id },
-      { $set: { activeVisitId: visit._id } },
-      { session: transaction },
-    ).exec();
-  });
-
-  return getCustomerTableSession(slug, customerId);
-}
-
-export async function joinCustomerTableSession(slug: string, customerId: string, joinPin: string) {
-  assertObjectId(customerId);
-  const [table, customer] = await Promise.all([resolveTableBySlug(slug), Customer.findById(customerId).exec()]);
-
-  if (!customer || customer.disabledAt) throw new HttpError(403, 'ACCOUNT_DISABLED');
-  if (!table.isActive) throw new HttpError(409, 'TABLE_NOT_ACTIVE');
-
-  const visit = await TableVisit.findOne({ tableId: table._id, status: 'seated' }).exec();
-  if (!visit) throw new HttpError(404, 'ACTIVE_SESSION_NOT_FOUND');
-  if (visit.joinPin !== joinPin.trim()) throw new HttpError(403, 'INVALID_JOIN_PIN');
-
-  const cart = await Cart.findOne({ visitId: visit._id, status: { $ne: 'closed' } }).exec();
-  if (!cart) throw new HttpError(404, 'CART_NOT_FOUND');
-
-  const alreadyJoined = cart.participants.some((participant) => participant.customerId?.toString() === customerId);
-
-  if (!alreadyJoined) {
-    if (cart.participants.length >= table.capacity) {
-      throw new HttpError(409, 'TABLE_AT_CAPACITY');
-    }
-    cart.participants.push({
-      customerId: customer._id,
-      displayName: customer.name,
-      isHost: false,
-      joinedAt: new Date(),
-    });
-    await cart.save();
-  }
-
-  return getCustomerTableSession(slug, customerId);
-}
-
-async function requireJoinedCart(slug: string, customerId: string) {
-  assertObjectId(customerId);
-  const table = await resolveTableBySlug(slug);
-  const visit = await TableVisit.findOne({ tableId: table._id, status: 'seated' }).exec();
-  if (!visit) throw new HttpError(404, 'ACTIVE_SESSION_NOT_FOUND');
-
-  const cart = await Cart.findOne({ visitId: visit._id, status: { $ne: 'closed' } }).exec();
-  if (!cart) throw new HttpError(404, 'CART_NOT_FOUND');
-
-  const isHost = visit.hostCustomerId?.toString() === customerId;
-  const isParticipant = isHost || cart.participants.some((p) => p.customerId?.toString() === customerId);
-  if (!isParticipant) throw new HttpError(403, 'NOT_IN_TABLE_SESSION');
-
-  return { table, visit, cart, isHost };
-}
-
-export async function addCustomerCartItem(
-  slug: string,
-  customerId: string,
-  input: { name: string; unitPriceLkr: number; quantity: number },
-) {
-  const { cart } = await requireJoinedCart(slug, customerId);
-  if (cart.status === 'in-checkout') throw new HttpError(409, 'CART_IN_CHECKOUT');
-
-  cart.items.push({
-    menuItemId: null,
-    name: input.name.trim(),
-    unitPriceLkr: input.unitPriceLkr,
-    quantity: input.quantity,
-    addedByCustomerId: new mongoose.Types.ObjectId(customerId),
-  });
-  await cart.save();
-
-  if (cart.activeCheckoutId) {
-    const totalAmountLkr = computeItemsTotal(cart.items);
-    await Checkout.updateOne(
-      { _id: cart.activeCheckoutId },
-      {
-        $set: {
-          totalAmountLkr,
-          remainingAmountLkr: totalAmountLkr,
-          items: cart.items.map((item) => ({
-            menuItemId: item.menuItemId ?? null,
-            name: item.name,
-            unitPriceLkr: item.unitPriceLkr,
-            quantity: item.quantity,
-            addedByCustomerId: item.addedByCustomerId ?? null,
-          })),
-        },
-      },
-    ).exec();
-  }
-
-  return getCustomerTableSession(slug, customerId);
-}
-
-export async function startCustomerCheckout(slug: string, customerId: string, splitMode: SplitMode) {
-  const { table, visit, cart } = await requireJoinedCart(slug, customerId);
-  if (cart.items.length === 0) throw new HttpError(400, 'EMPTY_CART');
-
-  const totalAmountLkr = computeItemsTotal(cart.items);
-
-  if (cart.activeCheckoutId) {
-    await Checkout.updateOne(
-      { _id: cart.activeCheckoutId },
-      {
-        $set: {
-          status: 'paying',
-          splitMode,
-          totalAmountLkr,
-          remainingAmountLkr: Math.max(0, totalAmountLkr),
-          items: cart.items.map((item) => ({
-            menuItemId: item.menuItemId ?? null,
-            name: item.name,
-            unitPriceLkr: item.unitPriceLkr,
-            quantity: item.quantity,
-            addedByCustomerId: item.addedByCustomerId ?? null,
-          })),
-        },
-      },
-    ).exec();
-  } else {
-    const checkout = await Checkout.create({
-      cartId: cart._id,
-      visitId: visit._id,
-      tableId: table._id,
-      round: cart.currentRound,
-      status: 'paying',
-      splitMode,
-      totalAmountLkr,
-      paidAmountLkr: 0,
-      remainingAmountLkr: totalAmountLkr,
-      items: cart.items.map((item) => ({
-        menuItemId: item.menuItemId ?? null,
-        name: item.name,
-        unitPriceLkr: item.unitPriceLkr,
-        quantity: item.quantity,
-        addedByCustomerId: item.addedByCustomerId ?? null,
-      })),
-    });
-    cart.activeCheckoutId = checkout._id;
-  }
-
-  cart.status = 'in-checkout';
-  await cart.save();
-
-  return getCustomerTableSession(slug, customerId);
-}
-
-export async function payCustomerCheckout(slug: string, customerId: string, amountLkr: number) {
-  const { cart } = await requireJoinedCart(slug, customerId);
-  if (!cart.activeCheckoutId || cart.status !== 'in-checkout') {
-    throw new HttpError(409, 'NO_ACTIVE_CHECKOUT');
-  }
-
-  const checkout = await Checkout.findById(cart.activeCheckoutId).exec();
-  if (!checkout || checkout.status === 'paid' || checkout.status === 'cancelled') {
-    throw new HttpError(409, 'NO_ACTIVE_CHECKOUT');
-  }
-
-  const payAmount = Math.min(amountLkr, checkout.remainingAmountLkr);
-  checkout.contributions.push({
-    customerId: new mongoose.Types.ObjectId(customerId),
-    amountLkr: payAmount,
-    type: 'member-share',
-    paidAt: new Date(),
-  });
-  checkout.paidAmountLkr += payAmount;
-  checkout.remainingAmountLkr = Math.max(0, checkout.totalAmountLkr - checkout.paidAmountLkr);
-
-  if (checkout.remainingAmountLkr === 0) {
-    checkout.status = 'paid';
-    await checkout.save();
-
-    cart.currentRound += 1;
-    cart.status = 'open';
-    cart.items.splice(0, cart.items.length);
-    cart.activeCheckoutId = null;
-    await cart.save();
-  } else {
-    checkout.status = 'paying';
-    await checkout.save();
-  }
-
-  return getCustomerTableSession(slug, customerId);
-}
-
-export async function endCustomerTableSession(slug: string, customerId: string) {
-  const { table, visit, cart, isHost } = await requireJoinedCart(slug, customerId);
-  if (!isHost) throw new HttpError(403, 'ONLY_HOST_CAN_END');
-
-  const now = new Date();
-  await mongoose.connection.transaction(async (transaction) => {
-    visit.status = 'closed';
-    visit.closedAt = now;
-    await visit.save({ session: transaction });
-
-    cart.status = 'closed';
-    cart.activeCheckoutId = null;
-    await cart.save({ session: transaction });
-
-    await Checkout.updateMany(
-      { visitId: visit._id, status: { $in: ['splitting', 'paying'] } },
-      { $set: { status: 'cancelled' } },
-      { session: transaction },
-    ).exec();
-
-    await DiningTable.updateOne({ _id: table._id }, { $set: { activeVisitId: null } }, { session: transaction }).exec();
-  });
-
-  return getCustomerTableSession(slug, customerId);
 }

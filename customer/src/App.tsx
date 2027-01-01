@@ -7,10 +7,9 @@ import { MenuPage } from "./pages/MenuPage.tsx";
 import { ReservationsPage } from "./pages/ReservationsPage.tsx";
 import { ReservePage } from "./pages/ReservePage.tsx";
 import { SignupPage } from "./pages/SignupPage.tsx";
-import { TableQrPage } from "./pages/TableQrPage.tsx";
+import { TakeawayPage } from "./pages/TakeawayPage.tsx";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage.tsx";
 import { TablePage } from "./pages/TablePage.tsx";
-import { isQrToken } from "./utils/table-qr.ts";
 
 export function App() {
   return (
@@ -58,19 +57,18 @@ function CustomerRoutes() {
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/reservations" element={<ReservationsPage />} />
         <Route path="/reserve" element={<ReservePage />} />
-        <Route path="/t/:slug" element={<ScannedCode />} />
+        <Route path="/takeaway" element={<TakeawayPage />} />
+        <Route path="/takeaway/:code" element={<TakeawayPage />} />
+        <Route path="/t/:qrToken" element={<ScannedCode />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AuthProvider>
   );
 }
 
-// Tablet QR codes open the new page. Old printed codes still open the old one
-// until it is removed.
-
 function ScannedCode() {
-  const { slug = "" } = useParams();
-  return isQrToken(slug) ? <TablePage qrToken={slug} /> : <TableQrPage />;
+  const { qrToken = "" } = useParams();
+  return <TablePage qrToken={qrToken} />;
 }
 
 export default App;

@@ -169,6 +169,9 @@ export function HomePage() {
                 <Button size="lg" onClick={() => scrollTo("reserve")} className="w-full sm:w-auto">
                   Reserve a Table
                 </Button>
+                <Button size="lg" variant="secondary" onClick={() => navigate("/takeaway")} className="w-full sm:w-auto">
+                  Order Takeaway
+                </Button>
                 <Button size="lg" variant="outline" onClick={() => navigate("/menu")} className="btn-on-dark-outline w-full sm:w-auto">
                   Explore Menu
                 </Button>

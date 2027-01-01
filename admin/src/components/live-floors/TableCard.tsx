@@ -1,6 +1,6 @@
 import type { FloorTable } from "../../types/liveFloors.ts";
 import { cn } from "../../utils/cn.ts";
-import { EditIcon, QrCodeIcon, TabletIcon, UserIcon, UsersIcon } from "./FloorIcons.tsx";
+import { EditIcon, TabletIcon, UserIcon, UsersIcon } from "./FloorIcons.tsx";
 import {
   SCREEN_STATUS_CONFIG,
   TABLE_STATUS_CONFIG,
@@ -14,12 +14,11 @@ interface TableCardProps {
   table: FloorTable;
   selected: boolean;
   onSelect: (table: FloorTable) => void;
-  onViewQr: (table: FloorTable) => void;
   onEdit: (table: FloorTable) => void;
   onUnpairScreen?: (table: FloorTable) => void;
 }
 
-export function TableCard({ table, selected, onSelect, onViewQr, onEdit, onUnpairScreen }: TableCardProps) {
+export function TableCard({ table, selected, onSelect, onEdit, onUnpairScreen }: TableCardProps) {
   const statusStyle = TABLE_STATUS_CONFIG[table.status];
   const screenStatus = getScreenStatus(table);
   const screenStyle = SCREEN_STATUS_CONFIG[screenStatus];
@@ -130,7 +129,7 @@ export function TableCard({ table, selected, onSelect, onViewQr, onEdit, onUnpai
           ) : (
             <div className="flex h-full items-center justify-between gap-2 py-1">
               <span className="text-secondary font-semibold">
-                {isInactive ? "Disabled from service" : "Ready for guests"}
+                {isInactive ? "Disabled from service" : table.status === "cleaning" ? "Being cleaned" : "Ready for guests"}
               </span>
               <span className="text-secondary text-[0.68rem] font-bold opacity-0 transition-opacity group-hover:opacity-100">
                 Inspect →
@@ -141,17 +140,6 @@ export function TableCard({ table, selected, onSelect, onViewQr, onEdit, onUnpai
       </div>
 
       <div className="mt-3.5 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onViewQr(table);
-          }}
-          className="btn btn-outline btn-sm flex-1 justify-center gap-1.5"
-        >
-          <QrCodeIcon className="h-3.5 w-3.5" />
-          <span>View QR</span>
-        </button>
         <button
           type="button"
           onClick={(event) => {

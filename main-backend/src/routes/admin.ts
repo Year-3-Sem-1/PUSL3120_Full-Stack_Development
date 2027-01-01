@@ -38,6 +38,7 @@ import {
   createAdminTable,
   deleteAdminTable,
   forceCloseAdminSession,
+  markAdminTableReady,
   getAdminFloorTableById,
   listAdminFloorTables,
   releaseAdminReservation,
@@ -314,6 +315,10 @@ export function adminRoutes(config: AppConfig, auth: AuthService) {
   router.post('/tables/:id/force-close', async (request, response) => {
     const table = await forceCloseAdminSession(request.params.id);
     response.json({ table });
+  });
+
+  router.post('/tables/:id/mark-ready', async (request, response) => {
+    response.json({ table: await markAdminTableReady(request.params.id) });
   });
 
   // Unpairs the table-display tablet; its device token stops working at once.

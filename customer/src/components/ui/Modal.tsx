@@ -21,6 +21,9 @@ const sizeClasses: Record<ModalSize, string> = {
   xl: "max-w-5xl",
 };
 
+let openModalCount = 0;
+let savedBodyOverflow = "";
+
 export function Modal({ open, title, subtitle, eyebrow, size = "md", onClose, children }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -30,8 +33,11 @@ export function Modal({ open, title, subtitle, eyebrow, size = "md", onClose, ch
     if (!open) return;
 
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    if (openModalCount === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    openModalCount += 1;
 
     const focusTimer = window.setTimeout(() => panelRef.current?.focus(), 20);
 
@@ -64,7 +70,10 @@ export function Modal({ open, title, subtitle, eyebrow, size = "md", onClose, ch
     return () => {
       window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = previousOverflow;
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) {
+        document.body.style.overflow = savedBodyOverflow;
+      }
       previouslyFocused?.focus();
     };
   }, [open, onClose]);

@@ -8,7 +8,6 @@ export const mockState = {
   visits: [] as Array<Record<string, unknown>>,
   carts: [] as Array<Record<string, unknown>>,
   checkouts: [] as Array<Record<string, unknown>>,
-  customers: new Map<string, Record<string, unknown>>(),
   duplicateOnCreate: false,
 };
 
@@ -78,9 +77,7 @@ jest.mock('../../src/model/accounts.js', () => ({
   staffRoles: ['kitchen', 'admin'],
   User: {},
   RestaurantSettings: {},
-  Customer: {
-    findById: jest.fn((id: string) => makeExec(mockState.customers.get(id) ?? null)),
-  },
+  Customer: {},
 }));
 
 jest.mock('../../src/model/dining.js', () => ({
@@ -90,9 +87,6 @@ jest.mock('../../src/model/dining.js', () => ({
   DiningTable: {
     find: jest.fn(() => makeQuery(mockState.tables)),
     findById: jest.fn((id: string) => makeExec(mockState.tables.find((t) => String(t._id) === String(id)) ?? null)),
-    findOne: jest.fn((filter: { qrCodeSlug?: string }) =>
-      makeExec(mockState.tables.find((t) => t.qrCodeSlug === filter.qrCodeSlug) ?? null),
-    ),
     create: jest.fn(async (doc: Record<string, unknown>) => {
       if (mockState.duplicateOnCreate) {
         const err = new Error('Duplicate key') as Error & { code?: number };
@@ -289,13 +283,6 @@ export function resetFloorsBeforeEach() {
     mockState.visits = [];
     mockState.carts = [];
     mockState.checkouts = [];
-    mockState.customers.clear();
     mockState.duplicateOnCreate = false;
-
-    mockState.customers.set('65f000000000000000000001', {
-      _id: new Types.ObjectId('65f000000000000000000001'),
-      name: 'Sandev',
-      disabledAt: null,
-    });
   });
 }

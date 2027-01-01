@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "../../utils/cn.ts";
 import { formatPrice } from "../../utils/format.ts";
 import { Badge } from "./Badge.tsx";
@@ -9,6 +10,7 @@ export interface MenuItemCardProps {
   category: string;
   dietary?: string;
   imageUrl?: string;
+  action?: ReactNode;
   className?: string;
 }
 
@@ -46,6 +48,7 @@ export function MenuItemCard({
   category,
   dietary,
   imageUrl,
+  action,
   className,
 }: MenuItemCardProps) {
   return (
@@ -72,8 +75,9 @@ export function MenuItemCard({
         <h3 className="text-heading text-base font-extrabold leading-snug tracking-tight">{title}</h3>
         <p className="text-secondary mt-1.5 flex-1 text-sm leading-6">{description}</p>
 
-        <div className="mt-4 flex items-center">
+        <div className="mt-4 flex items-center justify-between gap-3">
           <span className="text-heading text-base font-extrabold tabular-nums">{formatPrice(price)}</span>
+          {action ? <div className="shrink-0">{action}</div> : null}
         </div>
       </div>
     </article>

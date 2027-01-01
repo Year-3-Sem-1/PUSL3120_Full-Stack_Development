@@ -52,10 +52,9 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
     ).toBe(0);
   });
 
-  it("FE-U02: TableCard triggers View QR and Edit Table without triggering card selection", async () => {
+  it("FE-U02: TableCard triggers Edit Table without triggering card selection", async () => {
     const user = userEvent.setup();
     const onSelect = jest.fn();
-    const onViewQr = jest.fn();
     const onEdit = jest.fn();
 
     render(
@@ -63,14 +62,9 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
         table={mockTable}
         selected={false}
         onSelect={onSelect}
-        onViewQr={onViewQr}
         onEdit={onEdit}
       />,
     );
-
-    await user.click(screen.getByRole("button", { name: /View QR/i }));
-    expect(onViewQr).toHaveBeenCalledWith(mockTable);
-    expect(onSelect).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: /Edit Table/i }));
     expect(onEdit).toHaveBeenCalledWith(mockTable);
@@ -137,7 +131,6 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
         table={{ ...mockTable, displayDevice: null }}
         selected={false}
         onSelect={onSelect}
-        onViewQr={jest.fn()}
         onEdit={jest.fn()}
         onUnpairScreen={onUnpairScreen}
       />,
@@ -150,7 +143,6 @@ describe("Live Floors Helpers & Components (Frontend Unit Tests)", () => {
         table={pairedTable}
         selected={false}
         onSelect={onSelect}
-        onViewQr={jest.fn()}
         onEdit={jest.fn()}
         onUnpairScreen={onUnpairScreen}
       />,
