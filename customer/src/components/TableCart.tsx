@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getTableCart, type TableCart as TableCartData } from "../api/cart.ts";
+import { toast } from "sonner";
+import { getTableCart, lockTableCart, unlockTableCart, type TableCart as TableCartData } from "../api/cart.ts";
 import { getActiveCheckout, type TableCheckout as TableCheckoutData } from "../api/checkout.ts";
 import { ApiError } from "../api/client.ts";
 import { useLiveChanges } from "../hooks/useLiveChanges.ts";
-import { formatPrice } from "../utils/format.ts";
+import { describeError, formatPrice } from "../utils/format.ts";
 import { TableCheckout } from "./TableCheckout.tsx";
 import { Badge, Button, Modal } from "./ui/index.ts";
 
@@ -42,6 +43,7 @@ export function TableCart({
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkout, setCheckout] = useState<TableCheckoutData | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [locking, setLocking] = useState(false);
   const [manualReloads, setManualReloads] = useState(0);
   const previousCheckoutId = useRef<string | null>(null);
 
@@ -53,8 +55,31 @@ export function TableCart({
     setConfirmClear(false);
   }, []);
 
-  const closeCheckout = useCallback(() => setCheckoutOpen(false), []);
   const refreshAll = useCallback(() => setManualReloads((count) => count + 1), []);
+
+  const handleLockAndOpenCheckout = async () => {
+    setLocking(true);
+    try {
+      const locked = await lockTableCart(qrToken);
+      onCartLoaded(locked);
+      setCartOpen(false);
+      setCheckoutOpen(true);
+    } catch (error) {
+      if (isSessionOverError(error)) onSessionEnded();
+      else toast.error(describeError(error));
+    } finally {
+      setLocking(false);
+    }
+  };
+
+  const closeCheckout = useCallback(() => {
+    setCheckoutOpen(false);
+    if (isHost && !checkout && cart?.status === "in-checkout") {
+      void unlockTableCart(qrToken)
+        .then(onCartLoaded)
+        .catch(() => {});
+    }
+  }, [isHost, checkout, cart?.status, qrToken, onCartLoaded]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -116,6 +141,10 @@ export function TableCart({
           {isLocked && checkout ? (
             <Button size="md" onClick={() => setCheckoutOpen(true)}>
               {checkout.status === "paid" ? "Order Status" : "Open Checkout"}
+            </Button>
+          ) : isLocked && isHost ? (
+            <Button size="md" onClick={() => setCheckoutOpen(true)}>
+              Continue Checkout
             </Button>
           ) : (
             <Button size="md" onClick={() => setCartOpen(true)}>
@@ -233,11 +262,9 @@ export function TableCart({
                 <Button
                   size="lg"
                   className="w-full"
-                  disabled={isBusy}
-                  onClick={() => {
-                    setCartOpen(false);
-                    setCheckoutOpen(true);
-                  }}
+                  loading={locking}
+                  disabled={isBusy || locking}
+                  onClick={() => void handleLockAndOpenCheckout()}
                 >
                   Lock Cart & Split Bill
                 </Button>

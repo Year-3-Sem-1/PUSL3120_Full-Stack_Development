@@ -5,7 +5,9 @@ import { DiningTable, TableVisit } from '../model/dining.js';
 import { Order, type OrderStatus } from '../model/order.js';
 import { notifyCartUpdated, notifyCheckoutUpdated, notifyTableChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
+import { retryOnWriteConflict } from '../utils/mongo-retry.js';
 import type { RestartQueueInput, StartCheckoutInput } from '../validators/checkout.js';
+import { type CartSummary, formatCart } from './cart.js';
 import { findTableByQrToken } from './qr.js';
 import { getRestaurantSettings } from './settings.js';
 
@@ -325,174 +327,224 @@ export async function getActiveCheckout(qrToken: string, customerId: string): Pr
   return formatCheckout(checkout, cart, order);
 }
 
+export async function lockCartForCheckout(qrToken: string, customerId: string): Promise<CartSummary> {
+  const { table, cart: initialCart, isHost } = await requireParticipantContext(qrToken, customerId);
+  if (!isHost) throw new HttpError(403, 'HOST_ONLY');
+
+  const locked = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const current = await Cart.findById(initialCart._id).session(transaction).exec();
+      if (!current || current.status === 'closed') throw new HttpError(409, 'NO_SESSION_HERE');
+      if (current.activeCheckoutId) throw new HttpError(409, 'CART_IN_CHECKOUT');
+      if (current.items.length === 0) throw new HttpError(400, 'EMPTY_CART');
+
+      if (current.status !== 'in-checkout') {
+        current.status = 'in-checkout';
+        await current.save({ session: transaction });
+      }
+      return current;
+    }),
+  );
+
+  notifyCartUpdated(locked.participants);
+  notifyTableChanged(table.id);
+  return formatCart(locked);
+}
+
+export async function unlockCartForCheckout(qrToken: string, customerId: string): Promise<CartSummary> {
+  const { table, cart: initialCart, isHost } = await requireParticipantContext(qrToken, customerId);
+  if (!isHost) throw new HttpError(403, 'HOST_ONLY');
+
+  const unlocked = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const current = await Cart.findById(initialCart._id).session(transaction).exec();
+      if (!current || current.status === 'closed') throw new HttpError(409, 'NO_SESSION_HERE');
+      if (current.activeCheckoutId) throw new HttpError(409, 'CART_IN_CHECKOUT');
+
+      if (current.status === 'in-checkout') {
+        current.status = 'open';
+        await current.save({ session: transaction });
+      }
+      return current;
+    }),
+  );
+
+  notifyCartUpdated(unlocked.participants);
+  notifyTableChanged(table.id);
+  return formatCart(unlocked);
+}
+
 export async function startCheckout(
   qrToken: string,
   customerId: string,
   input: StartCheckoutInput,
 ): Promise<CheckoutSummary> {
-  const { table, visit, cart, isHost } = await requireParticipantContext(qrToken, customerId);
+  const { table, visit, cart: initialCart, isHost } = await requireParticipantContext(qrToken, customerId);
   if (!isHost) throw new HttpError(403, 'HOST_ONLY');
-  if (cart.status === 'in-checkout' || cart.activeCheckoutId) throw new HttpError(409, 'CART_IN_CHECKOUT');
-  if (cart.status !== 'open') throw new HttpError(409, 'NO_SESSION_HERE');
-  if (cart.items.length === 0) throw new HttpError(400, 'EMPTY_CART');
 
-  const participantIds = cart.participants
-    .map((p) => (p.customerId ? String(p.customerId) : null))
-    .filter((id): id is string => Boolean(id));
-  if (participantIds.length === 0) throw new HttpError(409, 'NO_SESSION_HERE');
+  const { checkout, order, lockedCart } = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const lockedCart = await Cart.findOne({
+        _id: initialCart._id,
+        status: { $in: ['open', 'in-checkout'] },
+        activeCheckoutId: null,
+      })
+        .session(transaction)
+        .exec();
+      if (!lockedCart) throw new HttpError(409, 'CART_IN_CHECKOUT');
+      if (lockedCart.items.length === 0) throw new HttpError(400, 'EMPTY_CART');
 
-  const participantSet = new Set(participantIds);
-  const totalAmountLkr = cart.items.reduce((sum, item) => sum + item.unitPriceLkr * item.quantity, 0);
-  const now = new Date();
+      const participantIds = lockedCart.participants
+        .map((p) => (p.customerId ? String(p.customerId) : null))
+        .filter((id): id is string => Boolean(id));
+      if (participantIds.length === 0) throw new HttpError(409, 'NO_SESSION_HERE');
 
-  let allocations: Array<{
-    customerId: mongoose.Types.ObjectId;
-    percentage: number | null;
-    assignedAmountLkr: number;
-    isPaid: boolean;
-  }> = [];
+      const participantSet = new Set(participantIds);
+      const totalAmountLkr = lockedCart.items.reduce((sum, item) => sum + item.unitPriceLkr * item.quantity, 0);
 
-  let queueState: {
-    turnOrderCustomerIds: mongoose.Types.ObjectId[];
-    currentTurnIndex: number;
-    activeCustomerId: mongoose.Types.ObjectId | null;
-    turnExpiresAt: Date | null;
-    isQueueFinished: boolean;
-  } | null = null;
+      let allocations: Array<{
+        customerId: mongoose.Types.ObjectId;
+        percentage: number | null;
+        assignedAmountLkr: number;
+        isPaid: boolean;
+      }> = [];
 
-  if (input.splitMode === 'percentage') {
-    const seen = new Set<string>();
-    let pctSum = 0;
-    for (const entry of input.allocations) {
-      if (!participantSet.has(entry.customerId) || seen.has(entry.customerId)) {
-        throw new HttpError(400, 'INVALID_SPLIT_ALLOCATIONS');
+      let queueState: {
+        turnOrderCustomerIds: mongoose.Types.ObjectId[];
+        currentTurnIndex: number;
+        activeCustomerId: mongoose.Types.ObjectId | null;
+        turnExpiresAt: Date | null;
+        isQueueFinished: boolean;
+      } | null = null;
+
+      if (input.splitMode === 'percentage') {
+        const seen = new Set<string>();
+        let pctSum = 0;
+        for (const entry of input.allocations) {
+          if (!participantSet.has(entry.customerId) || seen.has(entry.customerId)) {
+            throw new HttpError(400, 'INVALID_SPLIT_ALLOCATIONS');
+          }
+          seen.add(entry.customerId);
+          pctSum += entry.percentage;
+        }
+        if (seen.size !== participantSet.size || Math.abs(pctSum - 100) > 0.01) {
+          throw new HttpError(400, 'SPLIT_PERCENTAGE_MUST_EQUAL_100');
+        }
+
+        const computed = input.allocations.map((entry) => ({
+          customerId: entry.customerId,
+          percentage: entry.percentage,
+          assignedAmountLkr: Math.round((totalAmountLkr * entry.percentage) / 100),
+        }));
+        const allocatedSum = computed.reduce((sum, item) => sum + item.assignedAmountLkr, 0);
+        const diff = totalAmountLkr - allocatedSum;
+        if (diff !== 0) {
+          const target =
+            computed.find((item) => item.customerId === customerId && item.assignedAmountLkr + diff >= 0) ??
+            computed.find((item) => item.assignedAmountLkr + diff >= 0) ??
+            computed[0];
+          if (target) target.assignedAmountLkr += diff;
+        }
+
+        allocations = computed.map((item) => ({
+          customerId: new mongoose.Types.ObjectId(item.customerId),
+          percentage: item.percentage,
+          assignedAmountLkr: item.assignedAmountLkr,
+          isPaid: item.assignedAmountLkr === 0,
+        }));
+      } else if (input.splitMode === 'fixed-amount') {
+        const seen = new Set<string>();
+        let amountSum = 0;
+        for (const entry of input.allocations) {
+          if (!participantSet.has(entry.customerId) || seen.has(entry.customerId)) {
+            throw new HttpError(400, 'INVALID_SPLIT_ALLOCATIONS');
+          }
+          seen.add(entry.customerId);
+          amountSum += entry.assignedAmountLkr;
+        }
+        if (seen.size !== participantSet.size || amountSum !== totalAmountLkr) {
+          throw new HttpError(400, 'SPLIT_AMOUNT_MUST_EQUAL_TOTAL');
+        }
+
+        allocations = input.allocations.map((entry) => ({
+          customerId: new mongoose.Types.ObjectId(entry.customerId),
+          percentage: null,
+          assignedAmountLkr: entry.assignedAmountLkr,
+          isPaid: entry.assignedAmountLkr === 0,
+        }));
+      } else {
+        let selectedIds: string[];
+        if (input.participantCustomerIds && input.participantCustomerIds.length > 0) {
+          selectedIds = [...new Set(input.participantCustomerIds)];
+          if (selectedIds.some((id) => !participantSet.has(id))) {
+            throw new HttpError(400, 'INVALID_SPLIT_ALLOCATIONS');
+          }
+        } else {
+          selectedIds = [
+            ...participantIds.filter((id) => id !== customerId),
+            ...participantIds.filter((id) => id === customerId),
+          ];
+        }
+        const ordered = selectedIds.map((id) => new mongoose.Types.ObjectId(id));
+
+        queueState = {
+          turnOrderCustomerIds: ordered,
+          currentTurnIndex: 0,
+          activeCustomerId: ordered[0] ?? null,
+          turnExpiresAt: null,
+          isQueueFinished: ordered.length === 0,
+        };
       }
-      seen.add(entry.customerId);
-      pctSum += entry.percentage;
-    }
-    if (seen.size !== participantSet.size || Math.abs(pctSum - 100) > 0.01) {
-      throw new HttpError(400, 'SPLIT_PERCENTAGE_MUST_EQUAL_100');
-    }
 
-    const computed = input.allocations.map((entry) => ({
-      customerId: entry.customerId,
-      percentage: entry.percentage,
-      assignedAmountLkr: Math.round((totalAmountLkr * entry.percentage) / 100),
-    }));
-    const allocatedSum = computed.reduce((sum, item) => sum + item.assignedAmountLkr, 0);
-    const diff = totalAmountLkr - allocatedSum;
-    if (diff !== 0) {
-      const target =
-        computed.find((item) => item.customerId === customerId && item.assignedAmountLkr + diff >= 0) ??
-        computed.find((item) => item.assignedAmountLkr + diff >= 0) ??
-        computed[0];
-      if (target) target.assignedAmountLkr += diff;
-    }
+      const checkoutItems = lockedCart.items.map((item) => ({
+        menuItemId: item.menuItemId ?? null,
+        name: item.name,
+        unitPriceLkr: item.unitPriceLkr,
+        quantity: item.quantity,
+        addedByCustomerId: item.addedByCustomerId ?? null,
+      }));
 
-    allocations = computed.map((item) => ({
-      customerId: new mongoose.Types.ObjectId(item.customerId),
-      percentage: item.percentage,
-      assignedAmountLkr: item.assignedAmountLkr,
-      isPaid: item.assignedAmountLkr === 0,
-    }));
-  } else if (input.splitMode === 'fixed-amount') {
-    const seen = new Set<string>();
-    let amountSum = 0;
-    for (const entry of input.allocations) {
-      if (!participantSet.has(entry.customerId) || seen.has(entry.customerId)) {
-        throw new HttpError(400, 'INVALID_SPLIT_ALLOCATIONS');
-      }
-      seen.add(entry.customerId);
-      amountSum += entry.assignedAmountLkr;
-    }
-    if (seen.size !== participantSet.size || amountSum !== totalAmountLkr) {
-      throw new HttpError(400, 'SPLIT_AMOUNT_MUST_EQUAL_TOTAL');
-    }
+      const [created] = await Checkout.create(
+        [
+          {
+            cartId: lockedCart._id,
+            visitId: visit._id,
+            tableId: table._id,
+            round: lockedCart.currentRound,
+            status: totalAmountLkr === 0 ? 'paid' : 'paying',
+            splitMode: input.splitMode,
+            totalAmountLkr,
+            paidAmountLkr: 0,
+            remainingAmountLkr: totalAmountLkr,
+            items: checkoutItems,
+            allocations,
+            queueState,
+            contributions: [],
+          },
+        ],
+        { session: transaction },
+      );
 
-    allocations = input.allocations.map((entry) => ({
-      customerId: new mongoose.Types.ObjectId(entry.customerId),
-      percentage: null,
-      assignedAmountLkr: entry.assignedAmountLkr,
-      isPaid: entry.assignedAmountLkr === 0,
-    }));
-  } else {
-    let selectedIds: string[];
-    if (input.participantCustomerIds && input.participantCustomerIds.length > 0) {
-      selectedIds = [...new Set(input.participantCustomerIds)];
-      if (selectedIds.some((id) => !participantSet.has(id))) {
-        throw new HttpError(400, 'INVALID_SPLIT_ALLOCATIONS');
-      }
-    } else {
-      selectedIds = [
-        ...participantIds.filter((id) => id !== customerId),
-        ...participantIds.filter((id) => id === customerId),
-      ];
-    }
-    const ordered = selectedIds.map((id) => new mongoose.Types.ObjectId(id));
+      lockedCart.status = 'in-checkout';
+      lockedCart.activeCheckoutId = created._id;
+      await lockedCart.save({ session: transaction });
 
-    queueState = {
-      turnOrderCustomerIds: ordered,
-      currentTurnIndex: 0,
-      activeCustomerId: ordered[0] ?? null,
-      turnExpiresAt: null,
-      isQueueFinished: ordered.length === 0,
-    };
-  }
+      const createdOrder =
+        created.status === 'paid' ? await dispatchOrderForCheckout(created, lockedCart, table, transaction) : null;
 
-  const checkoutItems = cart.items.map((item) => ({
-    menuItemId: item.menuItemId ?? null,
-    name: item.name,
-    unitPriceLkr: item.unitPriceLkr,
-    quantity: item.quantity,
-    addedByCustomerId: item.addedByCustomerId ?? null,
-  }));
-
-  const { checkout, order } = await mongoose.connection.transaction(async (transaction) => {
-    const lockedCart = await Cart.findOne({ _id: cart._id, status: 'open', activeCheckoutId: null })
-      .session(transaction)
-      .exec();
-    if (!lockedCart) throw new HttpError(409, 'CART_IN_CHECKOUT');
-
-    const [created] = await Checkout.create(
-      [
-        {
-          cartId: lockedCart._id,
-          visitId: visit._id,
-          tableId: table._id,
-          round: lockedCart.currentRound,
-          status: totalAmountLkr === 0 ? 'paid' : 'paying',
-          splitMode: input.splitMode,
-          totalAmountLkr,
-          paidAmountLkr: 0,
-          remainingAmountLkr: totalAmountLkr,
-          items: checkoutItems,
-          allocations,
-          queueState,
-          contributions: [],
-        },
-      ],
-      { session: transaction },
-    );
-
-    lockedCart.status = 'in-checkout';
-    lockedCart.activeCheckoutId = created._id;
-    await lockedCart.save({ session: transaction });
-
-    const createdOrder =
-      created.status === 'paid' ? await dispatchOrderForCheckout(created, lockedCart, table, transaction) : null;
-
-    return { checkout: created, order: createdOrder };
-  });
+      return { checkout: created, order: createdOrder, lockedCart };
+    }),
+  );
 
   if (checkout.status === 'paying' && checkout.splitMode === 'free-queue' && checkout.queueState?.turnExpiresAt) {
     scheduleQueueTurnTimeout(checkout.id, checkout.queueState.turnExpiresAt);
   }
 
-  notifyCartUpdated(cart.participants);
-  notifyCheckoutUpdated(cart.participants);
+  notifyCartUpdated(lockedCart.participants);
+  notifyCheckoutUpdated(lockedCart.participants);
   notifyTableChanged(table.id);
 
-  return formatCheckout(checkout, cart, order);
+  return formatCheckout(checkout, lockedCart, order);
 }
 
 export async function cancelCheckout(qrToken: string, customerId: string): Promise<void> {

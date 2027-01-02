@@ -4,6 +4,7 @@ import { TableVisit } from '../model/dining.js';
 import { MenuItem } from '../model/menu.js';
 import { notifyCartUpdated, notifyTableChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
+import { retryOnWriteConflict } from '../utils/mongo-retry.js';
 import { findTableByQrToken } from './qr.js';
 
 const MAX_ITEM_QUANTITY = 50;
@@ -171,12 +172,14 @@ export function formatCart(cart: CartDocument): CartSummary {
   };
 }
 
-async function requireParticipantCart(qrToken: string, customerId: string) {
+async function requireParticipantCart(qrToken: string, customerId: string, session?: mongoose.ClientSession) {
   const table = await findTableByQrToken(qrToken);
-  const visit = await TableVisit.findOne({ _id: table.activeVisitId ?? null, status: 'seated' }).exec();
+  const visitQuery = TableVisit.findOne({ _id: table.activeVisitId ?? null, status: 'seated' });
+  const visit = await (session ? visitQuery.session(session) : visitQuery).exec();
   if (!visit) throw new HttpError(409, 'NO_SESSION_HERE');
 
-  const cart = await Cart.findOne({ visitId: visit._id, 'participants.customerId': customerId }).exec();
+  const cartQuery = Cart.findOne({ visitId: visit._id, 'participants.customerId': customerId });
+  const cart = await (session ? cartQuery.session(session) : cartQuery).exec();
   if (!cart) throw new HttpError(403, 'NOT_IN_TABLE_SESSION');
 
   return { table, visit, cart };
@@ -203,37 +206,43 @@ export async function addCartItem(
   customerId: string,
   input: { menuItemId: string; quantity: number },
 ): Promise<CartSummary> {
-  const { table, cart } = await requireParticipantCart(qrToken, customerId);
-  assertCartOpen(cart);
-
   const menuItem = await MenuItem.findById(input.menuItemId).exec();
   if (!menuItem) throw new HttpError(404, 'MENU_ITEM_NOT_FOUND');
   if (!menuItem.isAvailable) throw new HttpError(409, 'MENU_ITEM_UNAVAILABLE');
 
-  const customerObjectId = new mongoose.Types.ObjectId(customerId);
-  const existing = cart.items.find((item) => item.menuItemId && String(item.menuItemId) === menuItem.id);
-  if (existing) {
-    const nextQuantity = existing.quantity + input.quantity;
-    if (nextQuantity > MAX_ITEM_QUANTITY) throw new HttpError(400, 'MAX_ITEM_QUANTITY');
-    ensureItemShares(existing, customerObjectId);
-    existing.quantity = nextQuantity;
-    existing.name = menuItem.name;
-    existing.unitPriceLkr = menuItem.priceLkr;
-    addShare(existing, customerObjectId, input.quantity);
-  } else {
-    cart.items.push({
-      menuItemId: menuItem._id,
-      name: menuItem.name,
-      unitPriceLkr: menuItem.priceLkr,
-      quantity: input.quantity,
-      addedByCustomerId: customerObjectId,
-      shares: [{ customerId: customerObjectId, quantity: input.quantity }],
-    });
-  }
+  const { tableId, cart } = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const { table, cart: current } = await requireParticipantCart(qrToken, customerId, transaction);
+      assertCartOpen(current);
 
-  await cart.save();
+      const customerObjectId = new mongoose.Types.ObjectId(customerId);
+      const existing = current.items.find((item) => item.menuItemId && String(item.menuItemId) === menuItem.id);
+      if (existing) {
+        const nextQuantity = existing.quantity + input.quantity;
+        if (nextQuantity > MAX_ITEM_QUANTITY) throw new HttpError(400, 'MAX_ITEM_QUANTITY');
+        ensureItemShares(existing, customerObjectId);
+        existing.quantity = nextQuantity;
+        existing.name = menuItem.name;
+        existing.unitPriceLkr = menuItem.priceLkr;
+        addShare(existing, customerObjectId, input.quantity);
+      } else {
+        current.items.push({
+          menuItemId: menuItem._id,
+          name: menuItem.name,
+          unitPriceLkr: menuItem.priceLkr,
+          quantity: input.quantity,
+          addedByCustomerId: customerObjectId,
+          shares: [{ customerId: customerObjectId, quantity: input.quantity }],
+        });
+      }
+
+      await current.save({ session: transaction });
+      return { tableId: table.id, cart: current };
+    }),
+  );
+
   notifyCartUpdated(cart.participants);
-  notifyTableChanged(table.id);
+  notifyTableChanged(tableId);
   return formatCart(cart);
 }
 
@@ -244,54 +253,74 @@ export async function updateCartItemQuantity(
   quantity: number,
 ): Promise<CartSummary> {
   assertValidObjectId(itemId);
-  const { table, cart } = await requireParticipantCart(qrToken, customerId);
-  assertCartOpen(cart);
 
-  const item = cart.items.id(itemId);
-  if (!item) throw new HttpError(404, 'CART_ITEM_NOT_FOUND');
+  const { tableId, cart } = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const { table, cart: current } = await requireParticipantCart(qrToken, customerId, transaction);
+      assertCartOpen(current);
 
-  if (quantity === 0) {
-    item.deleteOne();
-  } else {
-    const customerObjectId = new mongoose.Types.ObjectId(customerId);
-    ensureItemShares(item, customerObjectId);
-    const delta = quantity - item.quantity;
-    if (delta > 0) {
-      addShare(item, customerObjectId, delta);
-    } else if (delta < 0) {
-      subtractShare(item, customerId, -delta);
-    }
-    item.quantity = quantity;
-  }
+      const item = current.items.id(itemId);
+      if (!item) throw new HttpError(404, 'CART_ITEM_NOT_FOUND');
 
-  await cart.save();
+      if (quantity === 0) {
+        item.deleteOne();
+      } else {
+        const customerObjectId = new mongoose.Types.ObjectId(customerId);
+        ensureItemShares(item, customerObjectId);
+        const delta = quantity - item.quantity;
+        if (delta > 0) {
+          addShare(item, customerObjectId, delta);
+        } else if (delta < 0) {
+          subtractShare(item, customerId, -delta);
+        }
+        item.quantity = quantity;
+      }
+
+      await current.save({ session: transaction });
+      return { tableId: table.id, cart: current };
+    }),
+  );
+
   notifyCartUpdated(cart.participants);
-  notifyTableChanged(table.id);
+  notifyTableChanged(tableId);
   return formatCart(cart);
 }
 
 export async function removeCartItem(qrToken: string, customerId: string, itemId: string): Promise<CartSummary> {
   assertValidObjectId(itemId);
-  const { table, cart } = await requireParticipantCart(qrToken, customerId);
-  assertCartOpen(cart);
 
-  const item = cart.items.id(itemId);
-  if (!item) throw new HttpError(404, 'CART_ITEM_NOT_FOUND');
+  const { tableId, cart } = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const { table, cart: current } = await requireParticipantCart(qrToken, customerId, transaction);
+      assertCartOpen(current);
 
-  item.deleteOne();
-  await cart.save();
+      const item = current.items.id(itemId);
+      if (!item) throw new HttpError(404, 'CART_ITEM_NOT_FOUND');
+
+      item.deleteOne();
+      await current.save({ session: transaction });
+      return { tableId: table.id, cart: current };
+    }),
+  );
+
   notifyCartUpdated(cart.participants);
-  notifyTableChanged(table.id);
+  notifyTableChanged(tableId);
   return formatCart(cart);
 }
 
 export async function clearCart(qrToken: string, customerId: string): Promise<CartSummary> {
-  const { table, cart } = await requireParticipantCart(qrToken, customerId);
-  assertCartOpen(cart);
+  const { tableId, cart } = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const { table, cart: current } = await requireParticipantCart(qrToken, customerId, transaction);
+      assertCartOpen(current);
 
-  cart.items.splice(0, cart.items.length);
-  await cart.save();
+      current.items.splice(0, current.items.length);
+      await current.save({ session: transaction });
+      return { tableId: table.id, cart: current };
+    }),
+  );
+
   notifyCartUpdated(cart.participants);
-  notifyTableChanged(table.id);
+  notifyTableChanged(tableId);
   return formatCart(cart);
 }

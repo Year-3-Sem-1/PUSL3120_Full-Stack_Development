@@ -147,6 +147,68 @@ describe('shared dine-in cart', () => {
       .expect(200);
     expect(removed.body.cart.items).toHaveLength(0);
   });
+
+  it('handles simultaneous item additions from two guests without VersionError', async () => {
+    const { host, friend, qrToken } = await startSeatedGroup();
+
+    const [r1, r2] = await Promise.all([
+      request(app)
+        .post(`/api/qr/${qrToken}/cart/items`)
+        .set('Authorization', `Bearer ${host.token}`)
+        .send({ menuItemId: burgerId, quantity: 1 }),
+      request(app)
+        .post(`/api/qr/${qrToken}/cart/items`)
+        .set('Authorization', `Bearer ${friend.token}`)
+        .send({ menuItemId: sodaId, quantity: 1 }),
+    ]);
+
+    expect(r1.status).toBe(201);
+    expect(r2.status).toBe(201);
+
+    const finalCart = await request(app)
+      .get(`/api/qr/${qrToken}/cart`)
+      .set('Authorization', `Bearer ${host.token}`)
+      .expect(200);
+    expect(finalCart.body.cart.items).toHaveLength(2);
+    expect(finalCart.body.cart.totalAmountLkr).toBe(2000);
+  });
+
+  it('never drops a friend item added concurrently with starting checkout', async () => {
+    const { host, friend, qrToken } = await startSeatedGroup();
+
+    await request(app)
+      .post(`/api/qr/${qrToken}/cart/items`)
+      .set('Authorization', `Bearer ${host.token}`)
+      .send({ menuItemId: sodaId, quantity: 1 })
+      .expect(201);
+
+    const [friendAdd, hostCheckout] = await Promise.all([
+      request(app)
+        .post(`/api/qr/${qrToken}/cart/items`)
+        .set('Authorization', `Bearer ${friend.token}`)
+        .send({ menuItemId: burgerId, quantity: 1 }),
+      request(app)
+        .post(`/api/qr/${qrToken}/checkout`)
+        .set('Authorization', `Bearer ${host.token}`)
+        .send({ splitMode: 'free-queue' }),
+    ]);
+
+    expect(hostCheckout.status).toBe(201);
+    const itemsSum = (hostCheckout.body.checkout.items as Array<{ lineTotalLkr: number }>).reduce(
+      (sum, item) => sum + item.lineTotalLkr,
+      0,
+    );
+    expect(hostCheckout.body.checkout.totalAmountLkr).toBe(itemsSum);
+
+    if (friendAdd.status === 201) {
+      expect(hostCheckout.body.checkout.totalAmountLkr).toBe(2000);
+      expect(hostCheckout.body.checkout.items).toHaveLength(2);
+    } else {
+      expect(friendAdd.status).toBe(409);
+      expect(friendAdd.body.error).toBe('CART_IN_CHECKOUT');
+      expect(hostCheckout.body.checkout.totalAmountLkr).toBe(500);
+    }
+  });
 });
 
 describe('checkout, split payment, order creation and multi-round', () => {
