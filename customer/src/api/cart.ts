@@ -72,3 +72,17 @@ export async function clearTableCart(qrToken: string): Promise<TableCart> {
   });
   return data.cart;
 }
+
+export async function lockTableCart(qrToken: string): Promise<TableCart> {
+  const data = await apiRequest<{ cart: TableCart }>(`/api/qr/${qrToken}/cart/lock`, {
+    method: "POST",
+  });
+  return data.cart;
+}
+
+export async function unlockTableCart(qrToken: string): Promise<TableCart> {
+  const data = await apiRequest<{ cart: TableCart }>(`/api/qr/${qrToken}/cart/lock`, {
+    method: "DELETE",
+  });
+  return data.cart;
+}

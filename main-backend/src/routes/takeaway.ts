@@ -10,9 +10,11 @@ import {
   getOrJoinTakeawaySession,
   getPublicTakeawayOverview,
   listMyTakeaways,
+  lockTakeawayCart,
   payTakeawayOrder,
   removeTakeawayCartItem,
   removeTakeawayOrderFromHistory,
+  unlockTakeawayCart,
   updateTakeawayCartItem,
 } from '../services/takeaway.js';
 import { addCartItemSchema, updateCartItemSchema } from '../validators/cart.js';
@@ -72,6 +74,16 @@ export function takeawayRoutes(auth: AuthService) {
 
   router.delete('/:code/cart', ...customerOnly, async (request, response) => {
     const cart = await clearTakeawayCart(String(request.params.code), currentUser(request).id);
+    response.json({ cart });
+  });
+
+  router.post('/:code/lock', ...customerOnly, async (request, response) => {
+    const cart = await lockTakeawayCart(String(request.params.code), currentUser(request).id);
+    response.json({ cart });
+  });
+
+  router.delete('/:code/lock', ...customerOnly, async (request, response) => {
+    const cart = await unlockTakeawayCart(String(request.params.code), currentUser(request).id);
     response.json({ cart });
   });
 

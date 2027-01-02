@@ -6,6 +6,7 @@ import { MenuItem } from '../model/menu.js';
 import { Order, type OrderStatus } from '../model/order.js';
 import { notifyCartUpdated, notifySessionChanged } from '../sockets/index.js';
 import { HttpError } from '../utils/http-error.js';
+import { retryOnWriteConflict } from '../utils/mongo-retry.js';
 import { addShare, type CartDocument, type CartSummary, ensureItemShares, formatCart, subtractShare } from './cart.js';
 
 const MAX_ITEM_QUANTITY = 50;
@@ -83,10 +84,11 @@ function formatReceipt(
   };
 }
 
-async function findTakeawayCart(code: string) {
+async function findTakeawayCart(code: string, session?: mongoose.ClientSession) {
   const normalized = code.trim();
   if (!normalized || normalized.length > 64) throw new HttpError(404, 'TAKEAWAY_NOT_FOUND');
-  const cart = await Cart.findOne({ orderType: 'takeaway', takeawayCode: normalized }).exec();
+  const query = Cart.findOne({ orderType: 'takeaway', takeawayCode: normalized });
+  const cart = await (session ? query.session(session) : query).exec();
   if (!cart) throw new HttpError(404, 'TAKEAWAY_NOT_FOUND');
   return cart;
 }
@@ -106,7 +108,7 @@ export async function getPublicTakeawayOverview(code: string) {
 export async function createTakeawaySession(customer: { id: string; name: string }): Promise<TakeawaySessionDetail> {
   const existingOpen = await Cart.find({
     orderType: 'takeaway',
-    status: 'open',
+    status: { $in: ['open', 'in-checkout'] },
     hostCustomerId: customer.id,
   }).exec();
 
@@ -164,7 +166,7 @@ export async function getOrJoinTakeawaySession(
       notifySessionChanged(cart.participants);
       notifyCartUpdated(cart.participants);
     }
-  } else if (!alreadyJoined && cart.status === 'closed') {
+  } else if (!alreadyJoined && cart.status !== 'open') {
     throw new HttpError(403, 'NOT_IN_TAKEAWAY_SESSION');
   }
 
@@ -184,14 +186,15 @@ export async function getOrJoinTakeawaySession(
   };
 }
 
-async function requireTakeawayParticipantCart(code: string, customerId: string) {
-  const cart = await findTakeawayCart(code);
+async function requireTakeawayParticipantCart(code: string, customerId: string, session?: mongoose.ClientSession) {
+  const cart = await findTakeawayCart(code, session);
   const isParticipant = cart.participants.some((p) => String(p.customerId) === customerId);
   if (!isParticipant) throw new HttpError(403, 'NOT_IN_TAKEAWAY_SESSION');
   return cart;
 }
 
 function assertTakeawayOpen(cart: CartDocument) {
+  if (cart.status === 'in-checkout') throw new HttpError(409, 'CART_IN_CHECKOUT');
   if (cart.status !== 'open') throw new HttpError(409, 'TAKEAWAY_ALREADY_PAID');
 }
 
@@ -200,35 +203,41 @@ export async function addTakeawayCartItem(
   customerId: string,
   input: { menuItemId: string; quantity: number },
 ): Promise<CartSummary> {
-  const cart = await requireTakeawayParticipantCart(code, customerId);
-  assertTakeawayOpen(cart);
-
   const menuItem = await MenuItem.findById(input.menuItemId).exec();
   if (!menuItem) throw new HttpError(404, 'MENU_ITEM_NOT_FOUND');
   if (!menuItem.isAvailable) throw new HttpError(409, 'MENU_ITEM_UNAVAILABLE');
 
-  const customerObjectId = new mongoose.Types.ObjectId(customerId);
-  const existing = cart.items.find((item) => item.menuItemId && String(item.menuItemId) === menuItem.id);
-  if (existing) {
-    const nextQuantity = existing.quantity + input.quantity;
-    if (nextQuantity > MAX_ITEM_QUANTITY) throw new HttpError(400, 'MAX_ITEM_QUANTITY');
-    ensureItemShares(existing, customerObjectId);
-    existing.quantity = nextQuantity;
-    existing.name = menuItem.name;
-    existing.unitPriceLkr = menuItem.priceLkr;
-    addShare(existing, customerObjectId, input.quantity);
-  } else {
-    cart.items.push({
-      menuItemId: menuItem._id,
-      name: menuItem.name,
-      unitPriceLkr: menuItem.priceLkr,
-      quantity: input.quantity,
-      addedByCustomerId: customerObjectId,
-      shares: [{ customerId: customerObjectId, quantity: input.quantity }],
-    });
-  }
+  const cart = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const current = await requireTakeawayParticipantCart(code, customerId, transaction);
+      assertTakeawayOpen(current);
 
-  await cart.save();
+      const customerObjectId = new mongoose.Types.ObjectId(customerId);
+      const existing = current.items.find((item) => item.menuItemId && String(item.menuItemId) === menuItem.id);
+      if (existing) {
+        const nextQuantity = existing.quantity + input.quantity;
+        if (nextQuantity > MAX_ITEM_QUANTITY) throw new HttpError(400, 'MAX_ITEM_QUANTITY');
+        ensureItemShares(existing, customerObjectId);
+        existing.quantity = nextQuantity;
+        existing.name = menuItem.name;
+        existing.unitPriceLkr = menuItem.priceLkr;
+        addShare(existing, customerObjectId, input.quantity);
+      } else {
+        current.items.push({
+          menuItemId: menuItem._id,
+          name: menuItem.name,
+          unitPriceLkr: menuItem.priceLkr,
+          quantity: input.quantity,
+          addedByCustomerId: customerObjectId,
+          shares: [{ customerId: customerObjectId, quantity: input.quantity }],
+        });
+      }
+
+      await current.save({ session: transaction });
+      return current;
+    }),
+  );
+
   notifyCartUpdated(cart.participants);
   return formatCart(cart);
 }
@@ -240,147 +249,204 @@ export async function updateTakeawayCartItem(
   quantity: number,
 ): Promise<CartSummary> {
   if (!mongoose.isValidObjectId(itemId)) throw new HttpError(400, 'INVALID_INPUT');
-  const cart = await requireTakeawayParticipantCart(code, customerId);
-  assertTakeawayOpen(cart);
 
-  const item = cart.items.id(itemId);
-  if (!item) throw new HttpError(404, 'CART_ITEM_NOT_FOUND');
+  const cart = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const current = await requireTakeawayParticipantCart(code, customerId, transaction);
+      assertTakeawayOpen(current);
 
-  if (quantity === 0) {
-    item.deleteOne();
-  } else {
-    const customerObjectId = new mongoose.Types.ObjectId(customerId);
-    ensureItemShares(item, customerObjectId);
-    const delta = quantity - item.quantity;
-    if (delta > 0) addShare(item, customerObjectId, delta);
-    else if (delta < 0) subtractShare(item, customerId, -delta);
-    item.quantity = quantity;
-  }
+      const item = current.items.id(itemId);
+      if (!item) throw new HttpError(404, 'CART_ITEM_NOT_FOUND');
 
-  await cart.save();
+      if (quantity === 0) {
+        item.deleteOne();
+      } else {
+        const customerObjectId = new mongoose.Types.ObjectId(customerId);
+        ensureItemShares(item, customerObjectId);
+        const delta = quantity - item.quantity;
+        if (delta > 0) addShare(item, customerObjectId, delta);
+        else if (delta < 0) subtractShare(item, customerId, -delta);
+        item.quantity = quantity;
+      }
+
+      await current.save({ session: transaction });
+      return current;
+    }),
+  );
+
   notifyCartUpdated(cart.participants);
   return formatCart(cart);
 }
 
 export async function removeTakeawayCartItem(code: string, customerId: string, itemId: string): Promise<CartSummary> {
   if (!mongoose.isValidObjectId(itemId)) throw new HttpError(400, 'INVALID_INPUT');
-  const cart = await requireTakeawayParticipantCart(code, customerId);
-  assertTakeawayOpen(cart);
 
-  const item = cart.items.id(itemId);
-  if (!item) throw new HttpError(404, 'CART_ITEM_NOT_FOUND');
+  const cart = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const current = await requireTakeawayParticipantCart(code, customerId, transaction);
+      assertTakeawayOpen(current);
 
-  item.deleteOne();
-  await cart.save();
+      const item = current.items.id(itemId);
+      if (!item) throw new HttpError(404, 'CART_ITEM_NOT_FOUND');
+
+      item.deleteOne();
+      await current.save({ session: transaction });
+      return current;
+    }),
+  );
+
   notifyCartUpdated(cart.participants);
   return formatCart(cart);
 }
 
 export async function clearTakeawayCart(code: string, customerId: string): Promise<CartSummary> {
-  const cart = await requireTakeawayParticipantCart(code, customerId);
-  assertTakeawayOpen(cart);
+  const cart = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const current = await requireTakeawayParticipantCart(code, customerId, transaction);
+      assertTakeawayOpen(current);
 
-  cart.items.splice(0, cart.items.length);
-  await cart.save();
+      current.items.splice(0, current.items.length);
+      await current.save({ session: transaction });
+      return current;
+    }),
+  );
+
   notifyCartUpdated(cart.participants);
   return formatCart(cart);
 }
 
+export async function lockTakeawayCart(code: string, customerId: string): Promise<CartSummary> {
+  const cart = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const current = await requireTakeawayParticipantCart(code, customerId, transaction);
+      if (String(current.hostCustomerId) !== customerId) throw new HttpError(403, 'HOST_ONLY');
+      if (current.status === 'closed') throw new HttpError(409, 'TAKEAWAY_ALREADY_PAID');
+      if (current.items.length === 0) throw new HttpError(400, 'EMPTY_CART');
+
+      if (current.status !== 'in-checkout') {
+        current.status = 'in-checkout';
+        await current.save({ session: transaction });
+      }
+      return current;
+    }),
+  );
+
+  notifyCartUpdated(cart.participants);
+  notifySessionChanged(cart.participants);
+  return formatCart(cart);
+}
+
+export async function unlockTakeawayCart(code: string, customerId: string): Promise<CartSummary> {
+  const cart = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const current = await requireTakeawayParticipantCart(code, customerId, transaction);
+      if (String(current.hostCustomerId) !== customerId) throw new HttpError(403, 'HOST_ONLY');
+      if (current.status === 'closed') throw new HttpError(409, 'TAKEAWAY_ALREADY_PAID');
+
+      if (current.status === 'in-checkout') {
+        current.status = 'open';
+        await current.save({ session: transaction });
+      }
+      return current;
+    }),
+  );
+
+  notifyCartUpdated(cart.participants);
+  notifySessionChanged(cart.participants);
+  return formatCart(cart);
+}
+
 export async function payTakeawayOrder(code: string, customerId: string): Promise<TakeawayReceipt> {
-  const cart = await requireTakeawayParticipantCart(code, customerId);
-  if (String(cart.hostCustomerId) !== customerId) throw new HttpError(403, 'HOST_ONLY');
-
-  if (cart.status === 'closed') {
-    const existing = await Order.findOne({ visitId: cart.visitId, orderType: 'takeaway' }).exec();
-    if (existing) return formatReceipt(existing, cart);
-  }
-
-  if (cart.status !== 'open') throw new HttpError(409, 'TAKEAWAY_ALREADY_PAID');
-  if (cart.items.length === 0) throw new HttpError(400, 'EMPTY_CART');
-
-  const totalAmountLkr = cart.items.reduce((sum, item) => sum + item.unitPriceLkr * item.quantity, 0);
   const hostObjId = new mongoose.Types.ObjectId(customerId);
-  const participantCustomerIds = cart.participants
-    .map((p) => p.customerId)
-    .filter((id): id is mongoose.Types.ObjectId => Boolean(id));
 
-  const order = await mongoose.connection.transaction(async (transaction) => {
-    const openCart = await Cart.findOne({ _id: cart._id, status: 'open' }).session(transaction).exec();
-    if (!openCart) {
-      const existingOrder = await Order.findOne({ visitId: cart.visitId, orderType: 'takeaway' })
-        .session(transaction)
-        .exec();
-      if (existingOrder) return existingOrder;
-      throw new HttpError(409, 'TAKEAWAY_ALREADY_PAID');
-    }
+  const { order, cart } = await retryOnWriteConflict(() =>
+    mongoose.connection.transaction(async (transaction) => {
+      const current = await requireTakeawayParticipantCart(code, customerId, transaction);
+      if (String(current.hostCustomerId) !== customerId) throw new HttpError(403, 'HOST_ONLY');
 
-    const checkoutItems = openCart.items.map((item) => ({
-      menuItemId: item.menuItemId ?? null,
-      name: item.name,
-      unitPriceLkr: item.unitPriceLkr,
-      quantity: item.quantity,
-      addedByCustomerId: item.addedByCustomerId ?? null,
-    }));
+      if (current.status === 'closed') {
+        const existingOrder = await Order.findOne({ visitId: current.visitId, orderType: 'takeaway' })
+          .session(transaction)
+          .exec();
+        if (existingOrder) return { order: existingOrder, cart: current };
+        throw new HttpError(409, 'TAKEAWAY_ALREADY_PAID');
+      }
 
-    const [checkout] = await Checkout.create(
-      [
-        {
-          cartId: openCart._id,
-          visitId: openCart.visitId,
-          tableId: null,
-          round: 1,
-          status: 'paid',
-          splitMode: 'fixed-amount',
-          totalAmountLkr,
-          paidAmountLkr: totalAmountLkr,
-          remainingAmountLkr: 0,
-          items: checkoutItems,
-          allocations: [{ customerId: hostObjId, percentage: 100, assignedAmountLkr: totalAmountLkr, isPaid: true }],
-          queueState: null,
-          contributions: [
-            { customerId: hostObjId, amountLkr: totalAmountLkr, type: 'member-share', paidAt: new Date() },
-          ],
-        },
-      ],
-      { session: transaction },
-    );
+      if (current.items.length === 0) throw new HttpError(400, 'EMPTY_CART');
 
-    const orderItems = openCart.items.map((item) => {
-      if (!item.menuItemId) throw new HttpError(409, 'INVALID_ORDER_ITEM');
-      return {
-        menuItemId: item.menuItemId,
+      const totalAmountLkr = current.items.reduce((sum, item) => sum + item.unitPriceLkr * item.quantity, 0);
+      const participantCustomerIds = current.participants
+        .map((p) => p.customerId)
+        .filter((id): id is mongoose.Types.ObjectId => Boolean(id));
+
+      const checkoutItems = current.items.map((item) => ({
+        menuItemId: item.menuItemId ?? null,
         name: item.name,
-        quantity: item.quantity,
         unitPriceLkr: item.unitPriceLkr,
-      };
-    });
+        quantity: item.quantity,
+        addedByCustomerId: item.addedByCustomerId ?? null,
+      }));
 
-    const [createdOrder] = await Order.create(
-      [
-        {
-          orderType: 'takeaway',
-          pickupCode: generatePickupCode(),
-          checkoutId: checkout._id,
-          visitId: openCart.visitId,
-          tableId: null,
-          tableLabel: 'Takeaway',
-          hall: 'Takeaway',
-          round: 1,
-          participantCustomerIds,
-          items: orderItems,
-          totalAmountLkr,
-          status: 'received',
-        },
-      ],
-      { session: transaction },
-    );
+      const [checkout] = await Checkout.create(
+        [
+          {
+            cartId: current._id,
+            visitId: current.visitId,
+            tableId: null,
+            round: 1,
+            status: 'paid',
+            splitMode: 'fixed-amount',
+            totalAmountLkr,
+            paidAmountLkr: totalAmountLkr,
+            remainingAmountLkr: 0,
+            items: checkoutItems,
+            allocations: [{ customerId: hostObjId, percentage: 100, assignedAmountLkr: totalAmountLkr, isPaid: true }],
+            queueState: null,
+            contributions: [
+              { customerId: hostObjId, amountLkr: totalAmountLkr, type: 'member-share', paidAt: new Date() },
+            ],
+          },
+        ],
+        { session: transaction },
+      );
 
-    openCart.status = 'closed';
-    openCart.activeCheckoutId = checkout._id;
-    await openCart.save({ session: transaction });
+      const orderItems = current.items.map((item) => {
+        if (!item.menuItemId) throw new HttpError(409, 'INVALID_ORDER_ITEM');
+        return {
+          menuItemId: item.menuItemId,
+          name: item.name,
+          quantity: item.quantity,
+          unitPriceLkr: item.unitPriceLkr,
+        };
+      });
 
-    return createdOrder;
-  });
+      const [createdOrder] = await Order.create(
+        [
+          {
+            orderType: 'takeaway',
+            pickupCode: generatePickupCode(),
+            checkoutId: checkout._id,
+            visitId: current.visitId,
+            tableId: null,
+            tableLabel: 'Takeaway',
+            hall: 'Takeaway',
+            round: 1,
+            participantCustomerIds,
+            items: orderItems,
+            totalAmountLkr,
+            status: 'received',
+          },
+        ],
+        { session: transaction },
+      );
+
+      current.status = 'closed';
+      current.activeCheckoutId = checkout._id;
+      await current.save({ session: transaction });
+
+      return { order: createdOrder, cart: current };
+    }),
+  );
 
   notifyCartUpdated(cart.participants);
   notifySessionChanged(cart.participants);
@@ -389,7 +455,11 @@ export async function payTakeawayOrder(code: string, customerId: string): Promis
 
 export async function listMyTakeaways(customerId: string) {
   const [openCarts, paidOrders] = await Promise.all([
-    Cart.find({ orderType: 'takeaway', status: 'open', 'participants.customerId': customerId })
+    Cart.find({
+      orderType: 'takeaway',
+      status: { $in: ['open', 'in-checkout'] },
+      'participants.customerId': customerId,
+    })
       .sort({ updatedAt: -1 })
       .exec(),
     Order.find({ orderType: 'takeaway', participantCustomerIds: customerId }).sort({ createdAt: -1 }).limit(20).exec(),
@@ -420,15 +490,16 @@ export async function listMyTakeaways(customerId: string) {
 
 export async function deleteTakeawaySession(code: string, customerId: string): Promise<void> {
   const cart = await requireTakeawayParticipantCart(code, customerId);
-  assertTakeawayOpen(cart);
+  if (cart.status === 'closed') throw new HttpError(409, 'TAKEAWAY_ALREADY_PAID');
 
   if (String(cart.hostCustomerId) === customerId) {
     const participants = cart.participants;
-    await Cart.deleteOne({ _id: cart._id, status: 'open' }).exec();
+    await Cart.deleteOne({ _id: cart._id, status: { $in: ['open', 'in-checkout'] } }).exec();
     notifySessionChanged(participants);
     return;
   }
 
+  assertTakeawayOpen(cart);
   const updated = await Cart.findOneAndUpdate(
     { _id: cart._id, status: 'open' },
     { $pull: { participants: { customerId: new mongoose.Types.ObjectId(customerId) } } },

@@ -140,4 +140,61 @@ describe('takeaway ordering flow', () => {
 
     await request(app).get(`/api/takeaway/${second.body.session.code}`).expect(404);
   });
+
+  it('locks takeaway cart during payment and never undercharges on concurrent add + pay', async () => {
+    const host = await signIn('Sandev');
+    const friend = await signIn('Dineth');
+
+    const created = await request(app).post('/api/takeaway').set('Authorization', `Bearer ${host.token}`).expect(201);
+    const code = created.body.session.code as string;
+
+    await request(app).get(`/api/takeaway/${code}/session`).set('Authorization', `Bearer ${friend.token}`).expect(200);
+
+    await request(app)
+      .post(`/api/takeaway/${code}/items`)
+      .set('Authorization', `Bearer ${host.token}`)
+      .send({ menuItemId: teaId, quantity: 1 })
+      .expect(201);
+
+    const locked = await request(app)
+      .post(`/api/takeaway/${code}/lock`)
+      .set('Authorization', `Bearer ${host.token}`)
+      .expect(200);
+    expect(locked.body.cart.status).toBe('in-checkout');
+
+    const blockedAdd = await request(app)
+      .post(`/api/takeaway/${code}/items`)
+      .set('Authorization', `Bearer ${friend.token}`)
+      .send({ menuItemId: pastaId, quantity: 1 })
+      .expect(409);
+    expect(blockedAdd.body.error).toBe('CART_IN_CHECKOUT');
+
+    const unlocked = await request(app)
+      .delete(`/api/takeaway/${code}/lock`)
+      .set('Authorization', `Bearer ${host.token}`)
+      .expect(200);
+    expect(unlocked.body.cart.status).toBe('open');
+
+    const [friendAdd, hostPay] = await Promise.all([
+      request(app)
+        .post(`/api/takeaway/${code}/items`)
+        .set('Authorization', `Bearer ${friend.token}`)
+        .send({ menuItemId: pastaId, quantity: 1 }),
+      request(app).post(`/api/takeaway/${code}/pay`).set('Authorization', `Bearer ${host.token}`),
+    ]);
+
+    expect(hostPay.status).toBe(200);
+    const paidItemsSum = (hostPay.body.receipt.items as Array<{ lineTotalLkr: number }>).reduce(
+      (sum, item) => sum + item.lineTotalLkr,
+      0,
+    );
+    expect(hostPay.body.receipt.totalAmountLkr).toBe(paidItemsSum);
+
+    if (friendAdd.status === 201) {
+      expect(hostPay.body.receipt.totalAmountLkr).toBe(2400);
+    } else {
+      expect(friendAdd.status).toBe(409);
+      expect(hostPay.body.receipt.totalAmountLkr).toBe(600);
+    }
+  });
 });

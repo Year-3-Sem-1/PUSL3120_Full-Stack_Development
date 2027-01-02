@@ -8,11 +8,13 @@ import {
   cancelCheckout,
   confirmAllocatedPayment,
   getActiveCheckout,
+  lockCartForCheckout,
   orderAgain,
   payHostRemainder,
   restartFreeQueue,
   startCheckout,
   submitFreeQueueTurn,
+  unlockCartForCheckout,
 } from '../services/checkout.js';
 import { getScannedTable } from '../services/qr.js';
 import {
@@ -135,6 +137,16 @@ export function qrRoutes(auth: AuthService) {
 
   router.delete('/:qrToken/cart', ...customerOnly, async (request, response) => {
     const cart = await clearCart(String(request.params.qrToken), currentUser(request).id);
+    response.json({ cart });
+  });
+
+  router.post('/:qrToken/cart/lock', ...customerOnly, async (request, response) => {
+    const cart = await lockCartForCheckout(String(request.params.qrToken), currentUser(request).id);
+    response.json({ cart });
+  });
+
+  router.delete('/:qrToken/cart/lock', ...customerOnly, async (request, response) => {
+    const cart = await unlockCartForCheckout(String(request.params.qrToken), currentUser(request).id);
     response.json({ cart });
   });
 
