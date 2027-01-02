@@ -10,8 +10,10 @@ import {
   getMyTakeaways,
   getOrJoinTakeawaySession,
   getPublicTakeaway,
+  lockTakeawayCart,
   payTakeawayOrder,
   removeTakeawayItem,
+  unlockTakeawayCart,
   updateTakeawayItem,
   type ActiveTakeawaySummary,
   type PublicTakeawayOverview,
@@ -260,6 +262,32 @@ function TakeawaySessionPage({ code }: { code: string }) {
     void runCartAction("clear", () => clearTakeawayCart(code));
   }, [code, runCartAction]);
 
+  const handleLockForPayment = async () => {
+    setBusyKey("lock");
+    try {
+      const lockedCart = await lockTakeawayCart(code);
+      setSession((prev) => (prev ? { ...prev, status: "in-checkout", cart: lockedCart } : prev));
+      setConfirmPay(true);
+    } catch (error) {
+      toast.error(describeError(error));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleUnlockFromPayment = async () => {
+    setBusyKey("unlock");
+    try {
+      const unlockedCart = await unlockTakeawayCart(code);
+      setSession((prev) => (prev ? { ...prev, status: "open", cart: unlockedCart } : prev));
+      setConfirmPay(false);
+    } catch (error) {
+      toast.error(describeError(error));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handlePay = async () => {
     setBusyKey("pay");
     try {
@@ -289,15 +317,17 @@ function TakeawaySessionPage({ code }: { code: string }) {
 
   const cart = session?.cart ?? null;
   const isBusy = busyKey !== null;
+  const isLocked = session?.status === "in-checkout" || cart?.status === "in-checkout";
+  const isActive = session?.status === "open" || session?.status === "in-checkout";
   const isGroup = (session?.cart.participants.length ?? overview?.participantCount ?? 1) > 1;
 
   return (
     <div className="bg-app flex min-h-dvh flex-col">
       <TakeawayHeader />
-      {session && session.status === "open" ? <TakeawayLiveSync onRefresh={loadSession} /> : null}
+      {session && isActive ? <TakeawayLiveSync onRefresh={loadSession} /> : null}
 
       <main
-        className={`mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 ${cart && session?.status === "open" ? "pb-28" : ""}`}
+        className={`mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 ${cart && isActive ? "pb-28" : ""}`}
       >
         {errorCode ? (
           <section role="alert" className="surface-card rounded-3xl p-8 text-center">
@@ -354,10 +384,20 @@ function TakeawaySessionPage({ code }: { code: string }) {
                     </div>
                   ) : null}
 
+                  {isLocked ? (
+                    <div role="status" className="alert alert-info">
+                      <p className="font-extrabold">
+                        {session.isHost ? "Checkout in progress" : `${session.hostName} is completing payment`}
+                      </p>
+                      <p className="mt-1 text-xs">Adding or editing items is paused while payment is being completed.</p>
+                    </div>
+                  ) : null}
+
                   <div>
                     <Button
                       size="sm"
                       variant="secondary"
+                      disabled={isLocked}
                       onClick={() => {
                         setCopied(false);
                         setInviteOpen(true);
@@ -372,7 +412,7 @@ function TakeawaySessionPage({ code }: { code: string }) {
 
             <MenuBrowser
               cartControls={
-                session && session.status === "open"
+                session && isActive
                   ? {
                       cart: session.cart,
                       busyKey,
@@ -383,7 +423,7 @@ function TakeawaySessionPage({ code }: { code: string }) {
               }
             />
 
-            {session && cart && session.status === "open" ? (
+            {session && cart && isActive ? (
               <>
                 <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-4 sm:px-6">
                   <div className="hero-surface shadow-lift mx-auto flex max-w-3xl items-center justify-between gap-4 rounded-2xl px-4 py-3 sm:px-6">
@@ -393,13 +433,20 @@ function TakeawaySessionPage({ code }: { code: string }) {
                         <span className="badge badge-on-dark-muted">
                           {cart.itemCount} {cart.itemCount === 1 ? "item" : "items"}
                         </span>
+                        {isLocked ? <span className="badge badge-warning">Host paying</span> : null}
                       </div>
                       <p className="text-inverse mt-1.5 text-base font-extrabold tabular-nums">
                         {formatPrice(cart.totalAmountLkr)}
                       </p>
                     </div>
-                    <Button size="md" onClick={() => setCartOpen(true)}>
-                      View cart
+                    <Button
+                      size="md"
+                      onClick={() => {
+                        if (isLocked && session.isHost) setConfirmPay(true);
+                        setCartOpen(true);
+                      }}
+                    >
+                      {isLocked && session.isHost ? "Complete Payment" : "View cart"}
                     </Button>
                   </div>
                 </div>
@@ -440,15 +487,18 @@ function TakeawaySessionPage({ code }: { code: string }) {
                   title={confirmPay ? "Confirm Takeaway Payment" : isGroup ? "Shared Takeaway Cart" : "Takeaway Cart"}
                   size="md"
                   onClose={() => {
+                    if (confirmPay && session.isHost && isLocked) {
+                      void handleUnlockFromPayment();
+                    }
                     setCartOpen(false);
                     setConfirmPay(false);
                     setConfirmClear(false);
                   }}
                 >
-                  {confirmPay ? (
+                  {confirmPay && session.isHost ? (
                     <div className="space-y-5">
                       <div className="surface-muted space-y-2 rounded-2xl p-4">
-                        <p className="text-secondary text-xs font-extrabold uppercase">Total to pay</p>
+                        <p className="text-secondary text-xs font-extrabold uppercase">Total to pay (cart locked)</p>
                         <p className="text-heading text-2xl font-extrabold tabular-nums">
                           {formatPrice(cart.totalAmountLkr)}
                         </p>
@@ -473,7 +523,13 @@ function TakeawaySessionPage({ code }: { code: string }) {
                       ) : null}
 
                       <div className="grid grid-cols-2 gap-3">
-                        <Button size="lg" variant="secondary" disabled={isBusy} onClick={() => setConfirmPay(false)}>
+                        <Button
+                          size="lg"
+                          variant="secondary"
+                          loading={busyKey === "unlock"}
+                          disabled={isBusy}
+                          onClick={() => void handleUnlockFromPayment()}
+                        >
                           Back
                         </Button>
                         <Button
@@ -518,39 +574,43 @@ function TakeawaySessionPage({ code }: { code: string }) {
                               </p>
                             </div>
 
-                            <div className="flex items-center justify-between gap-3 sm:justify-end">
-                              <div className="border-lavender bg-surface flex items-center gap-1 rounded-full border p-1">
+                            {!isLocked ? (
+                              <div className="flex items-center justify-between gap-3 sm:justify-end">
+                                <div className="border-lavender bg-surface flex items-center gap-1 rounded-full border p-1">
+                                  <button
+                                    type="button"
+                                    aria-label={`Decrease quantity of ${item.name}`}
+                                    disabled={isBusy}
+                                    onClick={() => handleUpdateQty(item.id, item.quantity - 1)}
+                                    className="btn btn-secondary h-7 w-7 rounded-full p-0 text-sm font-extrabold"
+                                  >
+                                    −
+                                  </button>
+                                  <span className="text-heading min-w-6 text-center text-xs font-extrabold tabular-nums">
+                                    {item.quantity}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Increase quantity of ${item.name}`}
+                                    disabled={isBusy || item.quantity >= 50}
+                                    onClick={() => handleUpdateQty(item.id, item.quantity + 1)}
+                                    className="btn btn-primary h-7 w-7 rounded-full p-0 text-sm font-extrabold"
+                                  >
+                                    +
+                                  </button>
+                                </div>
                                 <button
                                   type="button"
-                                  aria-label={`Decrease quantity of ${item.name}`}
                                   disabled={isBusy}
-                                  onClick={() => handleUpdateQty(item.id, item.quantity - 1)}
-                                  className="btn btn-secondary h-7 w-7 rounded-full p-0 text-sm font-extrabold"
+                                  onClick={() => handleRemove(item.id)}
+                                  className="text-secondary hover:text-heading text-xs font-bold underline underline-offset-4 disabled:opacity-50"
                                 >
-                                  −
-                                </button>
-                                <span className="text-heading min-w-6 text-center text-xs font-extrabold tabular-nums">
-                                  {item.quantity}
-                                </span>
-                                <button
-                                  type="button"
-                                  aria-label={`Increase quantity of ${item.name}`}
-                                  disabled={isBusy || item.quantity >= 50}
-                                  onClick={() => handleUpdateQty(item.id, item.quantity + 1)}
-                                  className="btn btn-primary h-7 w-7 rounded-full p-0 text-sm font-extrabold"
-                                >
-                                  +
+                                  Remove
                                 </button>
                               </div>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleRemove(item.id)}
-                                className="text-secondary hover:text-heading text-xs font-bold underline underline-offset-4 disabled:opacity-50"
-                              >
-                                Remove
-                              </button>
-                            </div>
+                            ) : (
+                              <span className="text-heading text-xs font-extrabold tabular-nums">×{item.quantity}</span>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -566,49 +626,59 @@ function TakeawaySessionPage({ code }: { code: string }) {
                         </div>
 
                         {session.isHost ? (
-                          <Button size="lg" className="w-full" disabled={isBusy} onClick={() => setConfirmPay(true)}>
+                          <Button
+                            size="lg"
+                            className="w-full"
+                            loading={busyKey === "lock"}
+                            disabled={isBusy}
+                            onClick={() => void handleLockForPayment()}
+                          >
                             Proceed to Pay ({formatPrice(cart.totalAmountLkr)})
                           </Button>
                         ) : (
                           <p className="text-secondary text-center text-xs font-bold">
-                            Host ({session.hostName}) completes payment for the group.
+                            {isLocked
+                              ? `${session.hostName} is completing payment right now.`
+                              : `Host (${session.hostName}) completes payment for the group.`}
                           </p>
                         )}
 
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          {confirmClear ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-secondary text-xs font-semibold">Clear bag?</span>
-                              <Button
-                                size="sm"
-                                variant="dark"
-                                loading={busyKey === "clear"}
-                                disabled={isBusy}
-                                onClick={() => {
-                                  setConfirmClear(false);
-                                  handleClear();
-                                }}
-                              >
-                                Yes, clear
+                        {!isLocked ? (
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            {confirmClear ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-secondary text-xs font-semibold">Clear bag?</span>
+                                <Button
+                                  size="sm"
+                                  variant="dark"
+                                  loading={busyKey === "clear"}
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setConfirmClear(false);
+                                    handleClear();
+                                  }}
+                                >
+                                  Yes, clear
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={isBusy}
+                                  onClick={() => setConfirmClear(false)}
+                                >
+                                  Cancel
+                                </Button>
+                              </div>
+                            ) : (
+                              <Button size="sm" variant="secondary" disabled={isBusy} onClick={() => setConfirmClear(true)}>
+                                Clear bag
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                disabled={isBusy}
-                                onClick={() => setConfirmClear(false)}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
-                          ) : (
-                            <Button size="sm" variant="secondary" disabled={isBusy} onClick={() => setConfirmClear(true)}>
-                              Clear bag
+                            )}
+                            <Button size="sm" variant="secondary" onClick={() => setCartOpen(false)}>
+                              Keep browsing
                             </Button>
-                          )}
-                          <Button size="sm" variant="secondary" onClick={() => setCartOpen(false)}>
-                            Keep browsing
-                          </Button>
-                        </div>
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   )}

@@ -108,6 +108,20 @@ export async function clearTakeawayCart(code: string): Promise<TableCart> {
   return data.cart;
 }
 
+export async function lockTakeawayCart(code: string): Promise<TableCart> {
+  const data = await apiRequest<{ cart: TableCart }>(`/api/takeaway/${code}/lock`, {
+    method: "POST",
+  });
+  return data.cart;
+}
+
+export async function unlockTakeawayCart(code: string): Promise<TableCart> {
+  const data = await apiRequest<{ cart: TableCart }>(`/api/takeaway/${code}/lock`, {
+    method: "DELETE",
+  });
+  return data.cart;
+}
+
 export async function payTakeawayOrder(code: string): Promise<TakeawayReceipt> {
   const data = await apiRequest<{ receipt: TakeawayReceipt }>(`/api/takeaway/${code}/pay`, {
     method: "POST",
